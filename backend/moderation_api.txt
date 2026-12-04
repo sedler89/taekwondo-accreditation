@@ -1,0 +1,51 @@
+"""
+API для модерации версий спортсменов.
+Добавить в main.py после эндпоинтов спортсменов.
+"""
+
+# Список версий на модерации (только admin)
+@app.get("/api/v1/moderation/pending", response_model=list[AthleteVersionResponse])
+def list_pending_versions(current_user: User = Depends(get_current_user)):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Только админ")
+
+    with SessionLocal() as db:
+        versions = db.scalars(
+            select(AthleteVersion)
+            .where(AthleteVersion.status == "pending")
+            .order_by(AthleteVersion.created_at)
+        ).all()
+        return versions
+
+
+# Одобрить/отклонить версию
+@app.post("/api/v1/moderation/{version_id}", response_model=AthleteVersionResponse)
+def moderate_version(
+    version_id: int,
+    decision: ModerationDecision,
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Только админ")
+
+    with SessionLocal() as db:
+        version = db.get(AthleteVersion, version_id)
+        if not version:
+            raise HTTPException(status_code=404, detail="Версия не найдена")
+
+        if version.status != "pending":
+            raise HTTPException(status_code=400, detail="Версия уже рассмотрена")
+
+        version.status = decision.status
+        version.moderation_comment = decision.comment
+        version.moderated_by_id = current_user.id
+        version.moderated_at = datetime.utcnow()
+
+        if decision.status == "approved":
+            athlete = db.get(Athlete, version.athlete_id)
+            if athlete:
+                athlete.current_version_id = version.id
+
+        db.commit()
+        db.refresh(version)
+        return version

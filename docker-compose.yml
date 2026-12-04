@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16
+    container_name: taekwondo_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taekwondo
+      POSTGRES_USER: taekwondo
+      POSTGRES_PASSWORD: change_me_locally
+    ports:
+      - "5432:5432"
+    volumes:
+      - taekwondo_data:/var/lib/postgresql/data
+
+volumes:
+  taekwondo_data:

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Аккредитация</string>
+    <string name="title_activity_main">Аккредитация</string>
+    <string name="package_name">ru.taekwondo.accreditation</string>
+    <string name="custom_url_scheme">ru.taekwondo.accreditation</string>
+</resources>
