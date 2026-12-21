@@ -58,6 +58,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     localStorage.setItem('token', data.access_token);
     localStorage.setItem('user', JSON.stringify(data.user));
+
+    // Сохраняем тему вместе с пользователем
+    if (data.user?.id) {
+      const storedTheme = localStorage.getItem(`app-theme-${data.user.id}`);
+      if (storedTheme === 'dark' || storedTheme === 'light') {
+        try {
+          document.documentElement.setAttribute('data-theme', storedTheme);
+        } catch {}
+      }
+    }
   };
 
   const logout = () => {
@@ -65,6 +75,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    // При выходе возвращаем светлую тему по умолчанию
+    try {
+      document.documentElement.removeAttribute('data-theme');
+      localStorage.removeItem('app-theme');
+    } catch {}
   };
 
   return (

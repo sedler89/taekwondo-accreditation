@@ -132,190 +132,98 @@ export default function CreateCoach() {
   return (
     <main className="shell">
       <TopBar
-        title="Создать тренера"
-        subtitle="Новая учётная запись тренера"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</p>
-        <h1>Создать тренера</h1>
-        <p>Заполните данные для новой учётной записи тренера.</p>
-      </section>
+      <h1>Создать тренера</h1>
 
       {error && <div className="global-error">{error}</div>}
 
-      <form onSubmit={handleSubmit} className="athletes-section">
-        <div className="competition-card" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <div>
-            <label htmlFor="last_name" style={{ fontSize: "0.875rem", color: "#64748B", display: "block", marginBottom: "0.25rem" }}>
+      <form onSubmit={handleSubmit} className="athletes-section" style={{ maxWidth: "1200px", margin: "0 auto" }}>
+        <div className="competition-card" style={{ display: "flex", flexDirection: "column", gap: "1rem", padding: "2rem" }}>
+          <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+            <label>
               Фамилия *
-            </label>
-            <input
-              id="last_name"
-              value={form.last_name}
-              onChange={(e) => setForm({ ...form, last_name: e.target.value })}
-              required
-              style={{
-                padding: "0.65rem",
-                borderRadius: "4px",
-                border: "1px solid #CBD5E1",
-                width: "100%",
-                fontSize: "0.95rem",
-              }}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="first_name" style={{ fontSize: "0.875rem", color: "#64748B", display: "block", marginBottom: "0.25rem" }}>
-              Имя *
-            </label>
-            <input
-              id="first_name"
-              value={form.first_name}
-              onChange={(e) => setForm({ ...form, first_name: e.target.value })}
-              required
-              style={{
-                padding: "0.65rem",
-                borderRadius: "4px",
-                border: "1px solid #CBD5E1",
-                width: "100%",
-                fontSize: "0.95rem",
-              }}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="middle_name" style={{ fontSize: "0.875rem", color: "#64748B", display: "block", marginBottom: "0.25rem" }}>
-              Отчество
-            </label>
-            <input
-              id="middle_name"
-              value={form.middle_name}
-              onChange={(e) => setForm({ ...form, middle_name: e.target.value })}
-              style={{
-                padding: "0.65rem",
-                borderRadius: "4px",
-                border: "1px solid #CBD5E1",
-                width: "100%",
-                fontSize: "0.95rem",
-              }}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="club_id" style={{ fontSize: "0.875rem", color: "#64748B", display: "block", marginBottom: "0.25rem" }}>
-              Клуб
-            </label>
-            <select
-              id="club_id"
-              value={form.club_id}
-              onChange={(e) => setForm({ ...form, club_id: e.target.value })}
-              style={{
-                padding: "0.65rem",
-                borderRadius: "4px",
-                border: "1px solid #CBD5E1",
-                width: "100%",
-                fontSize: "0.95rem",
-              }}
-            >
-              <option value="">Не указан</option>
-              {clubs.map((club) => (
-                <option key={club.id} value={club.id}>
-                  {club.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="username" style={{ fontSize: "0.875rem", color: "#64748B", display: "block", marginBottom: "0.25rem" }}>
-              Логин *
-            </label>
-            <input
-              id="username"
-              value={form.username}
-              onChange={(e) => setForm({ ...form, username: e.target.value })}
-              required
-              style={{
-                padding: "0.65rem",
-                borderRadius: "4px",
-                border: "1px solid #CBD5E1",
-                width: "100%",
-                fontSize: "0.95rem",
-                fontFamily: "monospace",
-              }}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="password" style={{ fontSize: "0.875rem", color: "#64748B", display: "block", marginBottom: "0.25rem" }}>
-              Пароль *
-            </label>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
               <input
-                id="password"
-                type="text"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                value={form.last_name}
+                onChange={(e) => setForm({ ...form, last_name: e.target.value })}
                 required
-                style={{
-                  flex: 1,
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #CBD5E1",
-                  fontSize: "0.95rem",
-                  fontFamily: "monospace",
-                }}
               />
-              <button
-                type="button"
-                onClick={generatePassword}
-                style={{
-                  padding: "0.65rem 1rem",
-                  background: "#E2E8F0",
-                  border: "none",
-                  borderRadius: "4px",
-                  cursor: "pointer",
-                  fontSize: "0.875rem",
-                }}
+            </label>
+            <label>
+              Имя *
+              <input
+                value={form.first_name}
+                onChange={(e) => setForm({ ...form, first_name: e.target.value })}
+                required
+              />
+            </label>
+            <label>
+              Отчество
+              <input
+                value={form.middle_name}
+                onChange={(e) => setForm({ ...form, middle_name: e.target.value })}
+              />
+            </label>
+            <label>
+              Клуб
+              <select
+                value={form.club_id}
+                onChange={(e) => setForm({ ...form, club_id: e.target.value })}
               >
-                Сгенерировать
-              </button>
-            </div>
+                <option value="">Не указан</option>
+                {clubs.map((club) => (
+                  <option key={club.id} value={club.id}>
+                    {club.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Логин *
+              <input
+                value={form.username}
+                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                required
+                style={{ fontFamily: "monospace" }}
+              />
+            </label>
+            <label>
+              Пароль *
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <input
+                  type="text"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  required
+                  style={{ flex: 1, fontFamily: "monospace" }}
+                />
+                <button
+                  type="button"
+                  onClick={generatePassword}
+                  className="secondary-button"
+                  style={{ whiteSpace: "nowrap" }}
+                >
+                  Сгенерировать
+                </button>
+              </div>
+            </label>
           </div>
 
-          <div style={{ display: "flex", gap: "0.75rem", marginTop: "1rem" }}>
+          <div className="form-actions" style={{ marginTop: "1rem" }}>
             <button
               type="submit"
               disabled={creating}
-              style={{
-                flex: 1,
-                padding: "0.75rem",
-                background: "#10B981",
-                color: "#fff",
-                border: "none",
-                borderRadius: "4px",
-                cursor: creating ? "not-allowed" : "pointer",
-                fontSize: "0.95rem",
-                fontWeight: 600,
-                opacity: creating ? 0.6 : 1,
-              }}
+              className="add-button"
+              style={{ flex: 1, opacity: creating ? 0.6 : 1 }}
             >
               {creating ? "Создаём..." : "Создать тренера"}
             </button>
             <button
               type="button"
               onClick={() => navigate("/accounts")}
-              style={{
-                padding: "0.75rem 1.5rem",
-                background: "#E2E8F0",
-                border: "none",
-                borderRadius: "4px",
-                cursor: "pointer",
-                fontSize: "0.95rem",
-              }}
+              className="secondary-button"
             >
               Отмена
             </button>

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
 import { useToast } from "../contexts/ToastContext";
-import { apiGet, apiSend, authHeaders, getBaseUrl } from "../api";
+import { apiGet, apiSend, authHeaders, getBaseUrl, filterOldRecords } from "../api";
 import Paginated from "./Paginated";
 import TopBar from "./TopBar";
 import PromptDialog from "./PromptDialog";
@@ -44,10 +44,10 @@ const STATUS_LABELS: Record<string, string> = {
   rejected: "Отклонена",
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  pending: "#F59E0B",
-  approved: "#4ADE80",
-  rejected: "#F87171",
+const STATUS_CLASSES: Record<string, string> = {
+  pending: "status-pending",
+  approved: "status-approved",
+  rejected: "status-rejected",
 };
 
 export default function DeletionRequests() {
@@ -88,7 +88,10 @@ export default function DeletionRequests() {
         apiGet<Athlete[]>("/api/v1/athletes?include_archived=true"),
         isAdmin ? apiGet<User[]>("/api/v1/users") : Promise.resolve([]),
       ]);
-      setRequests(requestsData);
+
+      // Автоматически удаляем закрытые заявки (approved/rejected) старше месяца
+      const filtered = filterOldRecords(requestsData, "created_at");
+      setRequests(filtered);
 
       // Активные спортсмены для формы создания заявки (только не архивированные)
       const active = archivedData.filter(a => !a.is_archived);
@@ -231,20 +234,12 @@ export default function DeletionRequests() {
   return (
     <main className="shell">
       <TopBar
-        title="Архивирование"
-        subtitle="Заявки на удаление спортсменов"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">АРХИВ</p>
-        <h1>Архив спортсменов</h1>
-        <p>
-          {isAdmin && `Архивированные спортсмены и заявки на архивирование.`}
-          {isCoach && "Подайте заявку на архивирование спортсмена."}
-        </p>
-      </section>
+
+      <div className="welcome"><h1>Архивирование</h1></div>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}
@@ -273,10 +268,12 @@ export default function DeletionRequests() {
                   </label>
                   <label>
                     Причина архивирования
-                    <input
+                    <textarea
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="Необязательно"
+                      rows={4}
+                      style={{ resize: "vertical", minHeight: "80px" }}
                     />
                   </label>
                 </div>
@@ -300,11 +297,11 @@ export default function DeletionRequests() {
               pageSize={10}
               emptyMessage="Заявок нет"
               renderItem={(request) => (
-                <div className="competition-card">
-                  <div className="competition-card-content">
+                <div className="competition-card request-card">
+                  <div className="request-card-content">
                     <strong>Заявка #{request.id} (Спортсмен ID: {request.athlete_id})</strong>
                     {request.reason && <p>Причина: {request.reason}</p>}
-                    <small>
+                    <small className="request-card-date">
                       Подана {new Date(request.created_at).toLocaleString("ru-RU")}
                       {request.reviewed_at && ` · Рассмотрена ${new Date(request.reviewed_at).toLocaleString("ru-RU")}`}
                       {request.admin_comment && ` · ${request.admin_comment}`}
@@ -312,22 +309,16 @@ export default function DeletionRequests() {
                   </div>
 
                   {request.status === "pending" && isAdmin ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", minWidth: "240px" }}>
+                    <div className="request-card-review">
                       <input
+                        className="request-card-comment-input"
                         placeholder="Комментарий администратора"
                         value={comment[request.id] || ""}
                         onChange={(e) =>
                           setComment((prev) => ({ ...prev, [request.id]: e.target.value }))
                         }
-                        style={{
-                          padding: "0.5rem",
-                          borderRadius: "4px",
-                          border: "1px solid #dfe6df",
-                          background: "white",
-                          color: "#202522",
-                        }}
                       />
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <div className="request-card-review-row">
                         <button
                           className="add-button"
                           style={{ flex: 1 }}
@@ -345,7 +336,7 @@ export default function DeletionRequests() {
                       </div>
                     </div>
                   ) : (
-                    <span style={{ color: STATUS_COLORS[request.status], fontWeight: 600 }}>
+                    <span className={`request-card-status ${STATUS_CLASSES[request.status]}`}>
                       {STATUS_LABELS[request.status]}
                     </span>
                   )}
@@ -372,7 +363,6 @@ export default function DeletionRequests() {
                     <strong>
                       {athlete.last_name} {athlete.first_name} {athlete.middle_name || ""}
                     </strong>
-                    <small style={{ color: "#94A3B8" }}>Архивирован</small>
                   </div>
 
                   <button
@@ -402,18 +392,18 @@ export default function DeletionRequests() {
               onDeleteHistory={deleteClosedItems}
               getIsHistoryItem={(item) => item.status === "approved" || item.status === "rejected"}
               renderItem={(request) => (
-                <div className="competition-card">
-                  <div className="competition-card-content">
+                <div className="competition-card request-card">
+                  <div className="request-card-content">
                     <strong>Заявка #{request.id} (Спортсмен ID: {request.athlete_id})</strong>
                     {request.reason && <p>Причина: {request.reason}</p>}
-                    <small>
+                    <small className="request-card-date">
                       Подана {new Date(request.created_at).toLocaleString("ru-RU")}
                       {request.reviewed_at && ` · Рассмотрена ${new Date(request.reviewed_at).toLocaleString("ru-RU")}`}
                       {request.admin_comment && ` · ${request.admin_comment}`}
                     </small>
                   </div>
 
-                  <span style={{ color: STATUS_COLORS[request.status], fontWeight: 600 }}>
+                  <span className={`request-card-status ${STATUS_CLASSES[request.status]}`}>
                     {STATUS_LABELS[request.status]}
                   </span>
                 </div>
@@ -440,7 +430,6 @@ export default function DeletionRequests() {
                       <strong>
                         {coach.last_name} {coach.first_name} {coach.middle_name || ""}
                       </strong>
-                      <small style={{ color: "#94A3B8" }}>Архивирован</small>
                     </div>
 
                     <button

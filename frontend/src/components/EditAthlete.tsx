@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
 import { useToast } from "../contexts/ToastContext";
-import { getBaseUrl, fileUrl as photoUrl, authHeaders, removeFromAllSearchHistories } from "../api";
+import { getBaseUrl, fileUrl as photoUrl, authHeaders } from "../api";
 import CropPhoto from "../CropPhoto";
 import TopBar from "./TopBar";
 
@@ -128,11 +128,6 @@ export default function EditAthlete() {
         throw new Error(errorData.detail || "Не удалось сохранить изменения");
       }
 
-      // Удаляем из истории поиска всех пользователей
-      if (athleteId) {
-        removeFromAllSearchHistories(Number(athleteId), "athlete");
-      }
-
       // Показываем уведомление в зависимости от роли
       if (isCoach) {
         showToast("Изменения отправлены на модерацию");
@@ -159,7 +154,7 @@ export default function EditAthlete() {
   if (loading) {
     return (
       <main className="shell">
-        <TopBar title="Редактирование спортсмена" subtitle="Загрузка..." showBackButton={true} unreadNotifications={unreadNotifications} />
+        <TopBar showBackButton={false} unreadNotifications={unreadNotifications} />
         <p>Загружаем...</p>
       </main>
     );
@@ -167,164 +162,91 @@ export default function EditAthlete() {
 
   return (
     <main className="shell">
-      <TopBar
-        title="Редактирование спортсмена"
-        subtitle={`${form.last_name} ${form.first_name}`}
-        showBackButton={true}
-        unreadNotifications={unreadNotifications}
-      />
+      <TopBar showBackButton={true} unreadNotifications={unreadNotifications} />
 
-      <section className="welcome">
-        <p className="eyebrow">РЕДАКТИРОВАНИЕ</p>
-        <h1>Изменить карточку спортсмена</h1>
-        <p>Внесите необходимые изменения в данные спортсмена</p>
-      </section>
+      <div className="welcome" style={{ marginTop: "1.5rem" }}>
+        <h1>Редактирование спортсмена</h1>
+      </div>
 
-      {error && <div className="global-error">{error}</div>}
+      {error && <div className="global-error" style={{ marginTop: "1rem" }}>{error}</div>}
 
       <form onSubmit={handleSubmit} className="athletes-section">
         <div className="competition-card">
           <h3 style={{ marginBottom: "1rem" }}>Личные данные</h3>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1rem" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label htmlFor="last_name" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Фамилия</label>
+          <div className="form-grid">
+            <label>
+              Фамилия
               <input
-                id="last_name"
                 value={form.last_name}
                 onChange={(e) => setForm({ ...form, last_name: e.target.value })}
                 required
-                style={{
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                }}
               />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label htmlFor="first_name" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Имя</label>
+            </label>
+            <label>
+              Имя
               <input
-                id="first_name"
                 value={form.first_name}
                 onChange={(e) => setForm({ ...form, first_name: e.target.value })}
                 required
-                style={{
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                }}
               />
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1rem" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label htmlFor="middle_name" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Отчество</label>
+            </label>
+            <label>
+              Отчество
               <input
-                id="middle_name"
                 value={form.middle_name}
                 onChange={(e) => setForm({ ...form, middle_name: e.target.value })}
-                style={{
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                }}
               />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label htmlFor="birth_date" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Дата рождения</label>
+            </label>
+            <label>
+              Дата рождения
               <input
-                id="birth_date"
                 type="date"
                 value={form.birth_date}
                 onChange={(e) => setForm({ ...form, birth_date: e.target.value })}
                 required
-                style={{
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                }}
               />
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1rem" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label htmlFor="gender" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Пол</label>
+            </label>
+            <label>
+              Пол
               <select
-                id="gender"
                 value={form.gender}
                 onChange={(e) => setForm({ ...form, gender: e.target.value })}
                 required
-                style={{
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                }}
               >
                 <option value="male">Мужской</option>
                 <option value="female">Женский</option>
               </select>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-              <label htmlFor="belt" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Пояс</label>
+            </label>
+            <label>
+              Пояс
               <select
-                id="belt"
                 value={form.belt}
                 onChange={(e) => setForm({ ...form, belt: e.target.value })}
                 required
-                style={{
-                  padding: "0.65rem",
-                  borderRadius: "4px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                }}
               >
                 <option value="">Выберите пояс</option>
                 {belts.map((b) => (
                   <option key={b.id} value={b.name}>{b.name}</option>
                 ))}
               </select>
-            </div>
+            </label>
+            <label style={{ gridColumn: "1 / -1" }}>
+              Спортивный разряд
+              <select
+                value={form.sport_rank}
+                onChange={(e) => setForm({ ...form, sport_rank: e.target.value })}
+              >
+                <option value="">Не указан</option>
+                {ranks.map((r) => (
+                  <option key={r.id} value={r.name}>{r.name}</option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginBottom: "1rem" }}>
-            <label htmlFor="sport_rank" style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Спортивный разряд</label>
-            <select
-              id="sport_rank"
-              value={form.sport_rank}
-              onChange={(e) => setForm({ ...form, sport_rank: e.target.value })}
-              style={{
-                padding: "0.65rem",
-                borderRadius: "4px",
-                border: "1px solid #334155",
-                background: "#0F172A",
-                color: "#F8FAFC",
-              }}
-            >
-              <option value="">Не указан</option>
-              {ranks.map((r) => (
-                <option key={r.id} value={r.name}>{r.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginBottom: "1rem" }}>
-            <label style={{ fontSize: "0.875rem", color: "#94A3B8" }}>Фотография</label>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "1rem" }}>
+            <label className="form-label">Фотография</label>
             {(photoFile || currentPhotoPath) && (
               <img
                 src={photoFile || photoUrl(currentPhotoPath)}
@@ -333,8 +255,8 @@ export default function EditAthlete() {
                   width: "120px",
                   height: "120px",
                   objectFit: "cover",
-                  borderRadius: "8px",
-                  border: "1px solid #334155",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--color-border)",
                 }}
               />
             )}
@@ -348,52 +270,21 @@ export default function EditAthlete() {
             <button
               type="button"
               onClick={() => (document.getElementById("photo-input-edit") as HTMLInputElement)?.click()}
-              style={{
-                padding: "0.5rem 1rem",
-                background: "#1E293B",
-                color: "#94A3B8",
-                border: "1px solid #334155",
-                borderRadius: "6px",
-                cursor: "pointer",
-                fontSize: "0.875rem",
-                width: "fit-content",
-              }}
+              className="secondary-button"
+              style={{ width: "fit-content" }}
             >
               Выбрать фото
             </button>
           </div>
 
-          <div style={{ display: "flex", gap: "0.75rem", marginTop: "1.5rem" }}>
+          <div className="form-actions" style={{ marginTop: "1.5rem" }}>
             <button
               type="submit"
               disabled={submitting}
-              style={{
-                padding: "0.75rem 1.5rem",
-                background: "#4ADE80",
-                color: "#0F172A",
-                border: "none",
-                borderRadius: "8px",
-                cursor: submitting ? "not-allowed" : "pointer",
-                fontWeight: 600,
-                opacity: submitting ? 0.6 : 1,
-              }}
+              className="add-button"
+              style={{ opacity: submitting ? 0.6 : 1 }}
             >
               {submitting ? "Сохраняем..." : "Сохранить изменения"}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              style={{
-                padding: "0.75rem 1.5rem",
-                background: "#334155",
-                color: "#F8FAFC",
-                border: "none",
-                borderRadius: "8px",
-                cursor: "pointer",
-                fontWeight: 600,
-              }}
-            >
-              Отмена
             </button>
           </div>
         </div>

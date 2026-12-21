@@ -27,3 +27,6 @@ frontend/android/.gradle/
 
 # TypeScript cache
 *.tsbuildinfo
+
+# Claude Code
+.claude/checkpoints/

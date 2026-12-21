@@ -1,4 +1,6 @@
 import React from "react";
+import { useTheme } from "../contexts/ThemeContext";
+import ConfirmDialog from "./ConfirmDialog";
 
 type PaginatedProps<T> = {
   items: T[];
@@ -29,10 +31,12 @@ function Paginated<T>({
   getSearchText,
   modalTitle,
 }: PaginatedProps<T>) {
+  const { theme } = useTheme();
   const [showModal, setShowModal] = React.useState(false);
   const [currentPage, setCurrentPage] = React.useState(1);
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false);
 
   const visibleItems = items.slice(0, initialLimit);
   const hasMore = items.length > initialLimit;
@@ -55,9 +59,14 @@ function Paginated<T>({
     try {
       await onDeleteHistory(historyItems);
       setShowModal(false);
+      setShowDeleteConfirm(false);
     } finally {
       setIsDeleting(false);
     }
+  };
+
+  const handleDeleteClick = () => {
+    setShowDeleteConfirm(true);
   };
 
   if (items.length === 0) {
@@ -100,7 +109,7 @@ function Paginated<T>({
         {/* Кнопка очистки снаружи модального окна — видна всегда когда есть история */}
         {hasHistory && onDeleteHistory && (
           <button
-            onClick={handleDeleteHistory}
+            onClick={handleDeleteClick}
             disabled={isDeleting}
             style={{
               padding: "0.75rem 1.5rem",
@@ -115,7 +124,11 @@ function Paginated<T>({
               whiteSpace: "nowrap",
             }}
           >
-            {isDeleting ? "Удаляем..." : `🗑️ Очистить историю (${historyItems.length})`}
+            {isDeleting ? "Удаляем..." : (
+              <span>
+                🗑️ Очистить историю ({historyItems.length})
+              </span>
+            )}
           </button>
         )}
       </div>
@@ -140,8 +153,8 @@ function Paginated<T>({
         >
           <div
             style={{
-              background: "#0F172A",
-              border: "1px solid #334155",
+              background: theme === "dark" ? "#0F172A" : "#FFFFFF",
+              border: theme === "dark" ? "1px solid #334155" : "1px solid #E2E8F0",
               borderRadius: "12px",
               width: "100%",
               maxWidth: "900px",
@@ -156,11 +169,11 @@ function Paginated<T>({
             <div
               style={{
                 padding: "1.5rem",
-                borderBottom: "1px solid #334155",
+                borderBottom: theme === "dark" ? "1px solid #334155" : "1px solid #E2E8F0",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: getSearchText ? "1rem" : "0" }}>
-                <h2 style={{ margin: 0, color: "#F8FAFC", fontSize: "1.25rem" }}>
+                <h2 style={{ margin: 0, color: theme === "dark" ? "#F8FAFC" : "#1E293B", fontSize: "1.25rem" }}>
                   {modalTitle || "Все записи"} ({filteredItems.length}{searchQuery ? ` из ${items.length}` : ""})
                 </h2>
                 <button
@@ -168,7 +181,7 @@ function Paginated<T>({
                   style={{
                     background: "transparent",
                     border: "none",
-                    color: "#94A3B8",
+                    color: theme === "dark" ? "#94A3B8" : "#64748B",
                     fontSize: "1.5rem",
                     cursor: "pointer",
                     padding: "0.25rem 0.5rem",
@@ -192,9 +205,9 @@ function Paginated<T>({
                     width: "100%",
                     padding: "0.5rem 0.75rem",
                     borderRadius: "6px",
-                    border: "1px solid #334155",
-                    background: "#1E293B",
-                    color: "#F8FAFC",
+                    border: theme === "dark" ? "1px solid #334155" : "1px solid #E2E8F0",
+                    background: theme === "dark" ? "#1E293B" : "#FFFFFF",
+                    color: theme === "dark" ? "#F8FAFC" : "#1E293B",
                     fontSize: "0.9rem",
                     boxSizing: "border-box",
                   }}
@@ -211,7 +224,7 @@ function Paginated<T>({
               }}
             >
               {paginatedItems.length === 0 ? (
-                <p style={{ color: "#94A3B8", textAlign: "center", padding: "2rem 0" }}>
+                <p style={{ color: theme === "dark" ? "#94A3B8" : "#64748B", textAlign: "center", padding: "2rem 0" }}>
                   {searchQuery ? `Ничего не найдено по запросу "${searchQuery}"` : emptyMessage}
                 </p>
               ) : (
@@ -230,7 +243,7 @@ function Paginated<T>({
               <div
                 style={{
                   padding: "1rem 1.5rem",
-                  borderTop: "1px solid #334155",
+                  borderTop: theme === "dark" ? "1px solid #334155" : "1px solid #E2E8F0",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -242,8 +255,12 @@ function Paginated<T>({
                   disabled={currentPage === 1}
                   style={{
                     padding: "0.5rem 1rem",
-                    background: currentPage === 1 ? "#1E293B" : "#334155",
-                    color: currentPage === 1 ? "#64748B" : "#F8FAFC",
+                    background: currentPage === 1
+                      ? (theme === "dark" ? "#1E293B" : "#F1F5F9")
+                      : (theme === "dark" ? "#334155" : "#E2E8F0"),
+                    color: currentPage === 1
+                      ? (theme === "dark" ? "#64748B" : "#94A3B8")
+                      : (theme === "dark" ? "#F8FAFC" : "#1E293B"),
                     border: "none",
                     borderRadius: "6px",
                     cursor: currentPage === 1 ? "not-allowed" : "pointer",
@@ -253,7 +270,7 @@ function Paginated<T>({
                   ← Назад
                 </button>
 
-                <span style={{ color: "#94A3B8", fontSize: "0.875rem", padding: "0 1rem" }}>
+                <span style={{ color: theme === "dark" ? "#94A3B8" : "#64748B", fontSize: "0.875rem", padding: "0 1rem" }}>
                   Страница {currentPage} из {totalPages}
                 </span>
 
@@ -262,8 +279,12 @@ function Paginated<T>({
                   disabled={currentPage === totalPages}
                   style={{
                     padding: "0.5rem 1rem",
-                    background: currentPage === totalPages ? "#1E293B" : "#334155",
-                    color: currentPage === totalPages ? "#64748B" : "#F8FAFC",
+                    background: currentPage === totalPages
+                      ? (theme === "dark" ? "#1E293B" : "#F1F5F9")
+                      : (theme === "dark" ? "#334155" : "#E2E8F0"),
+                    color: currentPage === totalPages
+                      ? (theme === "dark" ? "#64748B" : "#94A3B8")
+                      : (theme === "dark" ? "#F8FAFC" : "#1E293B"),
                     border: "none",
                     borderRadius: "6px",
                     cursor: currentPage === totalPages ? "not-allowed" : "pointer",
@@ -280,45 +301,19 @@ function Paginated<T>({
               <div
                 style={{
                   padding: "1rem 1.5rem",
-                  borderTop: "1px solid #334155",
+                  borderTop: theme === "dark" ? "1px solid #334155" : "1px solid #E2E8F0",
                   display: "flex",
                   flexDirection: "column",
                   gap: "1rem",
                 }}
               >
-                <div
-                  style={{
-                    padding: "0.75rem",
-                    background: "#1E293B",
-                    border: "1px solid #334155",
-                    borderRadius: "6px",
-                    fontSize: "0.75rem",
-                    color: "#94A3B8",
-                    lineHeight: "1.5",
-                  }}
-                >
-                  <p style={{ margin: "0 0 0.5rem 0", fontWeight: 600, color: "#CBD5E1" }}>
-                    ℹ️ Что будет удалено:
-                  </p>
-                  <ul style={{ margin: "0.5rem 0 0 0", paddingLeft: "1.25rem" }}>
-                    <li>Завершённые заявки на архивирование</li>
-                    <li>Завершённые заявки на присоединение</li>
-                  </ul>
-                  <p style={{ margin: "0.5rem 0 0 0", fontWeight: 600, color: "#CBD5E1" }}>
-                    Что останется (не удаляется):
-                  </p>
-                  <ul style={{ margin: "0.5rem 0 0 0", paddingLeft: "1.25rem" }}>
-                    <li>Версии спортсменов — это аудит и историческая информация</li>
-                  </ul>
-                </div>
-
                 <button
-                  onClick={handleDeleteHistory}
+                  onClick={handleDeleteClick}
                   disabled={isDeleting}
                   style={{
                     padding: "0.75rem 1.5rem",
-                    background: "#DC2626",
-                    color: "#F8FAFC",
+                    background: theme === "dark" ? "#DC2626" : "#B91C1C",
+                    color: theme === "dark" ? "#F8FAFC" : "#FFFFFF",
                     border: "none",
                     borderRadius: "6px",
                     cursor: isDeleting ? "not-allowed" : "pointer",
@@ -334,6 +329,16 @@ function Paginated<T>({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        title="Удалить историю?"
+        message={`Вы уверены? Это удалит ${historyItems.length} запис${historyItems.length % 10 === 1 ? "ь" : historyItems.length % 10 < 5 ? "и" : "ей"}.`}
+        onConfirm={handleDeleteHistory}
+        onCancel={() => setShowDeleteConfirm(false)}
+        confirmText="Удалить"
+        cancelText="Отменить"
+      />
     </>
   );
 }

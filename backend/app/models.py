@@ -28,7 +28,7 @@ class User(Base):
 
     username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    plain_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    plain_password: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     role: Mapped[str] = mapped_column(String(20), nullable=False)
 
@@ -167,7 +167,6 @@ class AthleteVersion(Base):
 
     athlete: Mapped["Athlete"] = relationship(back_populates="versions")
     moderated_by: Mapped["User | None"] = relationship(foreign_keys=[moderated_by_id])
-    competitions: Mapped[list["CompetitionResult"]] = relationship(back_populates="version", cascade="all, delete-orphan")
 
 
 class CompetitionResult(Base):
@@ -175,9 +174,10 @@ class CompetitionResult(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
-    version_id: Mapped[int] = mapped_column(
-        ForeignKey("athlete_versions.id"),
+    athlete_id: Mapped[int] = mapped_column(
+        ForeignKey("athletes.id"),
         nullable=False,
+        index=True,
     )
 
     tournament_name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -186,7 +186,7 @@ class CompetitionResult(Base):
     placement: Mapped[str | None] = mapped_column(String(100), nullable=True)
     weight_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
-    version: Mapped["AthleteVersion"] = relationship(back_populates="competitions")
+    athlete: Mapped["Athlete"] = relationship()
 
 
 class PasswordResetRequest(Base):
@@ -285,6 +285,27 @@ class AccreditationHistory(Base):
 
     athlete: Mapped["Athlete"] = relationship(foreign_keys=[athlete_id])
     issued_by: Mapped["User"] = relationship(foreign_keys=[issued_by_id])
+    events: Mapped[list["AccreditationEvent"]] = relationship(back_populates="accreditation", cascade="all, delete-orphan")
+
+
+class AccreditationEvent(Base):
+    __tablename__ = "accreditation_event"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    accreditation_id: Mapped[int] = mapped_column(ForeignKey("accreditation_history.id"), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    action_date: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_from: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    document_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    accreditation: Mapped["AccreditationHistory"] = relationship(back_populates="events")
 
 
 class AuditLog(Base):
@@ -313,5 +334,16 @@ class Notification(Base):
     link: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    attempt_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)

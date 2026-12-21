@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
 import { useToast } from "../contexts/ToastContext";
-import { getBaseUrl, authHeaders } from "../api";
+import { getBaseUrl, authHeaders, filterOldRecords } from "../api";
 import Paginated from "./Paginated";
 import TopBar from "./TopBar";
 
@@ -61,26 +61,34 @@ function MyRequests() {
         // Восстановление паролей
         const passwordRes = await fetch(`${getBaseUrl()}/api/v1/password-reset-requests`, { headers });
         if (passwordRes.ok) {
-          setPasswordResets(await passwordRes.json());
+          const data = await passwordRes.json();
+          const filtered = filterOldRecords(data, "reviewed_at");
+          setPasswordResets(filtered);
         }
 
         // Архивирование (только для coach)
         if (isCoach) {
           const deletionRes = await fetch(`${getBaseUrl()}/api/v1/deletion-requests`, { headers });
           if (deletionRes.ok) {
-            setDeletionRequests(await deletionRes.json());
+            const data = await deletionRes.json();
+            const filtered = filterOldRecords(data, "reviewed_at");
+            setDeletionRequests(filtered);
           }
 
           // Заявки на присоединение к клубу
           const coachReqRes = await fetch(`${getBaseUrl()}/api/v1/coach-requests`, { headers });
           if (coachReqRes.ok) {
-            setCoachRequests(await coachReqRes.json());
+            const data = await coachReqRes.json();
+            const filtered = filterOldRecords(data, "reviewed_at");
+            setCoachRequests(filtered);
           }
 
           // Заявки на создание/изменение спортсменов (только отправленные на модерацию)
           const versionsRes = await fetch(`${getBaseUrl()}/api/v1/my-athlete-versions`, { headers });
           if (versionsRes.ok) {
-            setAthleteVersions(await versionsRes.json());
+            const data = await versionsRes.json();
+            const filtered = filterOldRecords(data, "moderated_at");
+            setAthleteVersions(filtered);
           }
         }
       } catch (err) {
@@ -188,16 +196,16 @@ function MyRequests() {
     }
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusClass = (status: string) => {
     switch (status) {
       case "pending":
-        return "#F59E0B";
+        return "status-pending";
       case "approved":
-        return "#4ADE80";
+        return "status-approved";
       case "rejected":
-        return "#F87171";
+        return "status-rejected";
       default:
-        return "#94A3B8";
+        return "";
     }
   };
 
@@ -331,75 +339,41 @@ function MyRequests() {
     };
 
     return (
-      <div
-        style={{
-          background: "#1E293B",
-          border: "1px solid #334155",
-          borderRadius: "8px",
-          padding: "1rem",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: "flex", gap: "1rem", alignItems: "center", marginBottom: "0.5rem" }}>
-              <strong style={{ color: "#F8FAFC" }}>{getTypeLabel()}</strong>
-              <span
-                style={{
-                  fontSize: "0.75rem",
-                  background: "#334155",
-                  color: "#CBD5E1",
-                  padding: "0.25rem 0.5rem",
-                  borderRadius: "4px",
-                }}
-              >
-                {req.athlete || req.club || `ID: ${req.id}`}
-              </span>
-            </div>
-            {req.message && (
-              <p style={{ color: "#CBD5E1", margin: "0.5rem 0", fontSize: "0.875rem" }}>
-                {req.message}
-              </p>
-            )}
-            {req.admin_comment && (
-              <p style={{ color: "#FCA5A5", margin: "0.5rem 0", fontSize: "0.875rem" }}>
-                Комментарий: {req.admin_comment}
-              </p>
-            )}
-            <small style={{ color: "#94A3B8" }}>
-              Подано: {new Date(req.created_at).toLocaleString("ru-RU")}
-              {(req.reviewed_at || req.moderated_at) &&
-                ` · Рассмотрено: ${new Date(req.reviewed_at || req.moderated_at).toLocaleString("ru-RU")}`
-              }
-            </small>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "flex-end", marginLeft: "1rem" }}>
-            <span
-              style={{
-                color: getStatusColor(req.status),
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {getStatusText(req.status)}
+      <div className="competition-card request-card">
+        <div className="request-card-content">
+          <div className="request-card-header">
+            <strong className="request-card-title">{getTypeLabel()}</strong>
+            <span className="request-card-type-badge">
+              {req.athlete || req.club || `ID: ${req.id}`}
             </span>
-            {req.status === "pending" && (
-              <button
-                onClick={() => withdrawRequest(req)}
-                style={{
-                  padding: "0.4rem 0.75rem",
-                  background: "#DC2626",
-                  color: "#F8FAFC",
-                  border: "none",
-                  borderRadius: "4px",
-                  cursor: "pointer",
-                  fontSize: "0.75rem",
-                  fontWeight: 600,
-                }}
-              >
-                Отозвать
-              </button>
-            )}
           </div>
+          {req.message && (
+            <p className="request-card-message">{req.message}</p>
+          )}
+          {req.admin_comment && (
+            <p className="request-card-comment">
+              Комментарий: {req.admin_comment}
+            </p>
+          )}
+          <small className="request-card-date">
+            Подано: {new Date(req.created_at).toLocaleString("ru-RU")}
+            {(req.reviewed_at || req.moderated_at) &&
+              ` · Рассмотрено: ${new Date(req.reviewed_at || req.moderated_at).toLocaleString("ru-RU")}`
+            }
+          </small>
+        </div>
+        <div className="request-card-side">
+          <span className={`request-card-status ${getStatusClass(req.status)}`}>
+            {getStatusText(req.status)}
+          </span>
+          {req.status === "pending" && (
+            <button
+              onClick={() => withdrawRequest(req)}
+              className="delete-button notification-btn"
+            >
+              Отозвать
+            </button>
+          )}
         </div>
       </div>
     );
@@ -408,21 +382,17 @@ function MyRequests() {
   return (
     <main className="shell">
       <TopBar
-        title="Мои заявки"
-        subtitle="Taekwondo · World Taekwondo"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">МОИ ЗАЯВКИ</p>
-        <h1>Все ваши заявки в одном месте</h1>
-        <p>Следите за статусом рассмотрения заявок администратором.</p>
-      </section>
+      <div className="welcome">
+        <h1>Мои заявки</h1>
+      </div>
 
       {error && <div className="global-error">{error}</div>}
 
-      {loading && <p style={{ textAlign: "center", padding: "2rem" }}>Загружаем заявки...</p>}
+      {loading && <p style={{ textAlign: "center", padding: "2rem", color: "var(--color-text-secondary)" }}>Загружаем заявки...</p>}
 
       {!loading && (
         <section className="athletes-section">
@@ -430,7 +400,7 @@ function MyRequests() {
             <>
               {/* Активные заявки */}
               <div style={{ marginBottom: "2rem" }}>
-                <h2 style={{ marginBottom: "1rem", color: "inherit" }}>Активные заявки</h2>
+                <h2 style={{ marginBottom: "1rem" }}>Активные заявки</h2>
                 <Paginated
                   items={allRequests.filter(r => r.status === "pending")}
                   initialLimit={5}
@@ -442,7 +412,7 @@ function MyRequests() {
 
               {/* История заявок */}
               <div style={{ marginBottom: "2rem" }}>
-                <h2 style={{ margin: "0 0 1rem 0", color: "inherit" }}>История</h2>
+                <h2 style={{ margin: "0 0 1rem 0" }}>История</h2>
                 <Paginated
                   items={allRequests.filter(r => r.status !== "pending")}
                   initialLimit={3}
@@ -462,38 +432,22 @@ function MyRequests() {
               pageSize={10}
               emptyMessage="Нет активных заявок."
               renderItem={(req) => (
-                <div
-                  style={{
-                    background: "#1E293B",
-                    border: "1px solid #334155",
-                    borderRadius: "8px",
-                    padding: "1rem",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div>
-                      <strong style={{ color: "#F8FAFC" }}>Восстановление пароля</strong>
-                      <p style={{ color: "#CBD5E1", margin: "0.5rem 0" }}>{req.message}</p>
-                      {req.admin_comment && (
-                        <p style={{ color: "#FCA5A5", margin: "0.5rem 0", fontSize: "0.875rem" }}>
-                          Комментарий: {req.admin_comment}
-                        </p>
-                      )}
-                      <small style={{ color: "#94A3B8" }}>
-                        Подано: {new Date(req.created_at).toLocaleString("ru-RU")}
-                      </small>
-                    </div>
-                    <span
-                      style={{
-                        color: getStatusColor(req.status),
-                        fontWeight: 600,
-                        whiteSpace: "nowrap",
-                        marginLeft: "1rem",
-                      }}
-                    >
-                      {getStatusText(req.status)}
-                    </span>
+                <div className="competition-card request-card" key={req.id}>
+                  <div className="request-card-content">
+                    <strong className="request-card-title">Восстановление пароля</strong>
+                    <p className="request-card-message">{req.message}</p>
+                    {req.admin_comment && (
+                      <p className="request-card-comment">
+                        Комментарий: {req.admin_comment}
+                      </p>
+                    )}
+                    <small className="request-card-date">
+                      Подано: {new Date(req.created_at).toLocaleString("ru-RU")}
+                    </small>
                   </div>
+                  <span className={`request-card-status ${getStatusClass(req.status)}`}>
+                    {getStatusText(req.status)}
+                  </span>
                 </div>
               )}
             />

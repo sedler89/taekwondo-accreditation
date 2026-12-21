@@ -5,6 +5,7 @@ import { useNotifications } from "../contexts/NotificationContext";
 import { apiSend } from "../api";
 import Toast from "./Toast";
 import TopBar from "./TopBar";
+import PasswordInput from "./PasswordInput";
 
 export default function ChangePassword() {
   const { user, logout } = useAuth();
@@ -51,17 +52,14 @@ export default function ChangePassword() {
   return (
     <main className="shell">
       <TopBar
-        title="Смена пароля"
-        subtitle="Обновление учетных данных"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">БЕЗОПАСНОСТЬ</p>
+
+      <div className="welcome">
         <h1>Смена пароля</h1>
-        <p>Введите текущий пароль и новый пароль дважды.</p>
-      </section>
+      </div>
 
       <div className="athletes-section">
         <form
@@ -74,8 +72,7 @@ export default function ChangePassword() {
           <div className="form-grid">
             <label className="full-width">
               Текущий пароль *
-              <input
-                type="password"
+              <PasswordInput
                 value={oldPassword}
                 onChange={(e) => setOldPassword(e.target.value)}
                 required
@@ -84,8 +81,7 @@ export default function ChangePassword() {
             </label>
             <label className="full-width">
               Новый пароль *
-              <input
-                type="password"
+              <PasswordInput
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
@@ -94,8 +90,7 @@ export default function ChangePassword() {
             </label>
             <label className="full-width">
               Повторите новый пароль *
-              <input
-                type="password"
+              <PasswordInput
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required

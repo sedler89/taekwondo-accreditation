@@ -1,5 +1,5 @@
 import React from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
 import { useToast } from "../contexts/ToastContext";
@@ -52,20 +52,38 @@ type VersionDetails = {
   competitions: Competition[];
 };
 
+function ZoomablePhoto({ src, className, alt }: { src: string; className: string; alt: string }) {
+  const [zoomed, setZoomed] = React.useState(false);
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={`${className}${zoomed ? " photo-zoomed" : ""}`}
+      onClick={() => setZoomed(!zoomed)}
+      style={{ cursor: "pointer" }}
+    />
+  );
+}
+
 export default function ModerationCompare() {
   const { user } = useAuth();
   const { unreadNotifications } = useNotifications();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const { versionId } = useParams<{ versionId: string }>();
 
   // Режим просмотра — без кнопок одобрить/отклонить
-  const isViewOnly = window.location.pathname.endsWith("/view");
+  const isViewOnly = location.pathname.endsWith("/view");
   const [details, setDetails] = React.useState<VersionDetails | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [comment, setComment] = React.useState("");
   const [deciding, setDeciding] = React.useState(false);
+
+  // Проверяем, одобрена или отклонена ли версия (тогда кнопки не нужны)
+  const isApproved = details?.new_version.status === "approved";
+  const isRejected = details?.new_version.status === "rejected";
 
   React.useEffect(() => {
     loadDetails();
@@ -115,7 +133,7 @@ export default function ModerationCompare() {
     }
   }
 
-  if (user?.role !== "admin") {
+  if (!(user?.role === "admin" || (isViewOnly && user?.role === "coach"))) {
     return (
       <main className="shell">
         <div className="global-error">Доступно только администратору.</div>
@@ -127,8 +145,6 @@ export default function ModerationCompare() {
     return (
       <main className="shell">
         <TopBar
-          title="Сравнение версий"
-          subtitle="Загрузка..."
           showBackButton={true}
           unreadNotifications={unreadNotifications}
         />
@@ -140,14 +156,28 @@ export default function ModerationCompare() {
     return (
       <main className="shell">
         <TopBar
-          title="Сравнение версий"
-          subtitle="Ошибка"
           showBackButton={true}
           unreadNotifications={unreadNotifications}
         />
         <div className="global-error">{error || "Версия не найдена"}</div>
       </main>
     );
+  }
+
+  // Проверка доступа для тренера в режиме просмотра
+  if (isViewOnly && user?.role === "coach") {
+    // Тренер может смотреть только своих спортсменов
+    if (details.coach?.id !== user.id) {
+      return (
+        <main className="shell">
+          <TopBar
+            showBackButton={true}
+            unreadNotifications={unreadNotifications}
+          />
+          <div className="global-error">У вас нет доступа к этой карточке.</div>
+        </main>
+      );
+    }
   }
 
   const newVer = details.new_version;
@@ -171,31 +201,18 @@ export default function ModerationCompare() {
   return (
     <main className="shell">
       <TopBar
-        title="Сравнение версий карточки"
-        subtitle="Рассмотрение заявки"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      {/* Блок с информацией о тренере в верху по центру */}
-      <div style={{ display: "flex", justifyContent: "center", marginBottom: "3rem", marginTop: "2rem" }}>
-        <div style={{
-          background: "#1E293B",
-          border: "1px solid #334155",
-          borderRadius: "8px",
-          padding: "1.5rem 2rem",
-          textAlign: "center",
-        }}>
-          <div style={{ color: "#F8FAFC", fontWeight: 700, marginBottom: "0.75rem" }}>
-            Заявку подал тренер
-          </div>
-          <div style={{ color: "#F8FAFC", fontSize: "1.1rem", fontWeight: 600 }}>
+      {/* Блок с информацией о тренере вверху по центру */}
+      <div className="mod-compare-center">
+        <div className="mod-compare-coach">
+          <div className="mod-compare-coach-label">Заявку подал тренер</div>
+          <div className="mod-compare-coach-name">
             {coach ? (
               <>
                 {coach.last_name} {coach.first_name} {coach.middle_name || ""}
-                <div style={{ color: "#94A3B8", fontSize: "0.875rem", fontWeight: 400, marginTop: "0.25rem" }}>
-                  @{coach.username}
-                </div>
               </>
             ) : (
               "Тренер не найден"
@@ -205,209 +222,132 @@ export default function ModerationCompare() {
       </div>
 
       {/* Две карточки по центру */}
-      <div style={{ display: "flex", justifyContent: "center", marginBottom: "3rem" }}>
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "2rem",
-          maxWidth: "1200px",
-          width: "100%",
-        }}>
+      <div className="mod-compare-center">
+        <div className="mod-compare-grid">
           {/* Текущая версия */}
-          <div style={{
-            background: "#1E293B",
-            border: "3px solid #059669",
-            borderRadius: "12px",
-            padding: "2rem",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            boxShadow: "0 0 30px rgba(5, 150, 105, 0.3)",
-          }}>
-            <div style={{ color: "#F8FAFC", fontWeight: 700, fontSize: "0.9rem", marginBottom: "1.5rem", alignSelf: "flex-start" }}>
-              Текущая версия {curVer && `(v${curVer.version_number})`}
+          <div className="mod-compare-card">
+            <div className="mod-compare-card-label">
+              Предыдущая версия {curVer && `(v${curVer.version_number})`}
             </div>
             {curVer ? (
               <>
-                {/* Аватарка по центру */}
                 {photoUrl(curVer.photo_path) ? (
-                  <img
+                  <ZoomablePhoto
                     src={photoUrl(curVer.photo_path)}
                     alt=""
-                    style={{
-                      width: "120px",
-                      height: "120px",
-                      borderRadius: "50%",
-                      objectFit: "cover",
-                      border: "3px solid #059669",
-                      marginBottom: "1.5rem",
-                    }}
+                    className="mod-compare-photo"
                   />
                 ) : (
-                  <div style={{
-                    width: "120px",
-                    height: "120px",
-                    borderRadius: "50%",
-                    background: "#059669",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: "2.5rem",
-                    fontWeight: 700,
-                    color: "#F8FAFC",
-                    marginBottom: "1.5rem",
-                  }}>
+                  <div className="mod-compare-avatar">
                     {(curVer.first_name || "?").charAt(0)}
                   </div>
                 )}
 
-                {/* ФИО */}
-                <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "#6EE7B7", marginBottom: "0.25rem", textAlign: "center" }}>
+                <h2 className="mod-compare-name">
                   {curVer.last_name} {curVer.first_name} {curVer.middle_name || ""}
                 </h2>
-                <p style={{ color: "#A7F3D0", textAlign: "center", marginBottom: "1.5rem", fontSize: "0.9rem" }}>
-                  Спортсмен · Taekwondo WT
-                </p>
+                <p className="mod-compare-subtitle">Спортсмен · Taekwondo WT</p>
 
-                {/* Данные в сетке 2х3 */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "1rem", marginBottom: "1.5rem", width: "100%" }}>
+                <div className="mod-compare-data">
                   <div>
-                    <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Дата рождения</small>
-                    <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>
+                    <small className="mod-compare-data-label">Дата рождения</small>
+                    <strong className="mod-compare-data-value">
                       {new Date(`${curVer.birth_date}T00:00:00`).toLocaleDateString("ru-RU")}
                     </strong>
                   </div>
                   <div>
-                    <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Пол</small>
-                    <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>
+                    <small className="mod-compare-data-label">Пол</small>
+                    <strong className="mod-compare-data-value">
                       {getGenderRu(curVer.gender)}
                     </strong>
                   </div>
                   <div>
-                    <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Пояс</small>
-                    <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>{curVer.belt || "—"}</strong>
+                    <small className="mod-compare-data-label">Пояс</small>
+                    <strong className="mod-compare-data-value">{curVer.belt || "—"}</strong>
                   </div>
                   <div>
-                    <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Разряд</small>
-                    <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>{curVer.sport_rank || "—"}</strong>
+                    <small className="mod-compare-data-label">Разряд</small>
+                    <strong className="mod-compare-data-value">{curVer.sport_rank || "—"}</strong>
                   </div>
                   {details?.coach && (
                     <div>
-                      <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Тренер</small>
-                      <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>
+                      <small className="mod-compare-data-label">Тренер</small>
+                      <strong className="mod-compare-data-value">
                         {details.coach.last_name} {details.coach.first_name}
                       </strong>
                     </div>
                   )}
                   {details?.club && (
                     <div>
-                      <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Клуб</small>
-                      <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>{details.club.name}</strong>
+                      <small className="mod-compare-data-label">Клуб</small>
+                      <strong className="mod-compare-data-value">{details.club.name}</strong>
                     </div>
                   )}
                 </div>
               </>
             ) : (
-              <div style={{
-                color: "#94A3B8",
-                textAlign: "center",
-                padding: "2rem",
-                fontSize: "0.95rem",
-              }}>
+              <div className="mod-compare-empty">
                 Это первая версия (нет текущей версии)
               </div>
             )}
           </div>
 
           {/* Новая версия */}
-          <div style={{
-            background: "#1E293B",
-            border: "3px solid #059669",
-            borderRadius: "12px",
-            padding: "2rem",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            boxShadow: "0 0 30px rgba(5, 150, 105, 0.3)",
-          }}>
-            <div style={{ color: "#F8FAFC", fontWeight: 700, fontSize: "0.9rem", marginBottom: "1.5rem", alignSelf: "flex-start" }}>
+          <div className="mod-compare-card">
+            <div className="mod-compare-card-label">
               Новая версия (v{newVer.version_number})
             </div>
 
-            {/* Аватарка по центру */}
             {photoUrl(newVer.photo_path) ? (
-              <img
+              <ZoomablePhoto
                 src={photoUrl(newVer.photo_path)}
                 alt=""
-                style={{
-                  width: "120px",
-                  height: "120px",
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                  border: "3px solid #059669",
-                  marginBottom: "1.5rem",
-                }}
+                className="mod-compare-photo"
               />
             ) : (
-              <div style={{
-                width: "120px",
-                height: "120px",
-                borderRadius: "50%",
-                background: "#059669",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "2.5rem",
-                fontWeight: 700,
-                color: "#F8FAFC",
-                marginBottom: "1.5rem",
-              }}>
+              <div className="mod-compare-avatar">
                 {(newVer.first_name || "?").charAt(0)}
               </div>
             )}
 
-            {/* ФИО */}
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "#6EE7B7", marginBottom: "0.25rem", textAlign: "center" }}>
+            <h2 className="mod-compare-name">
               {newVer.last_name} {newVer.first_name} {newVer.middle_name || ""}
             </h2>
-            <p style={{ color: "#A7F3D0", textAlign: "center", marginBottom: "1.5rem", fontSize: "0.9rem" }}>
-              Спортсмен · Taekwondo WT
-            </p>
+            <p className="mod-compare-subtitle">Спортсмен · Taekwondo WT</p>
 
-            {/* Данные в сетке 2х3 */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "1rem", marginBottom: "1.5rem", width: "100%" }}>
+            <div className="mod-compare-data">
               <div>
-                <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Дата рождения</small>
-                <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>
+                <small className="mod-compare-data-label">Дата рождения</small>
+                <strong className="mod-compare-data-value">
                   {new Date(`${newVer.birth_date}T00:00:00`).toLocaleDateString("ru-RU")}
                 </strong>
               </div>
               <div>
-                <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Пол</small>
-                <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>
+                <small className="mod-compare-data-label">Пол</small>
+                <strong className="mod-compare-data-value">
                   {getGenderRu(newVer.gender)}
                 </strong>
               </div>
               <div>
-                <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Пояс</small>
-                <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>{newVer.belt || "—"}</strong>
+                <small className="mod-compare-data-label">Пояс</small>
+                <strong className="mod-compare-data-value">{newVer.belt || "—"}</strong>
               </div>
               <div>
-                <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Разряд</small>
-                <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>{newVer.sport_rank || "—"}</strong>
+                <small className="mod-compare-data-label">Разряд</small>
+                <strong className="mod-compare-data-value">{newVer.sport_rank || "—"}</strong>
               </div>
               {details?.coach && (
                 <div>
-                  <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Тренер</small>
-                  <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>
+                  <small className="mod-compare-data-label">Тренер</small>
+                  <strong className="mod-compare-data-value">
                     {details.coach.last_name} {details.coach.first_name}
                   </strong>
                 </div>
               )}
               {details?.club && (
                 <div>
-                  <small style={{ color: "#A7F3D0", display: "block", marginBottom: "0.25rem" }}>Клуб</small>
-                  <strong style={{ color: "#F0FDF4", fontSize: "0.95rem" }}>{details.club.name}</strong>
+                  <small className="mod-compare-data-label">Клуб</small>
+                  <strong className="mod-compare-data-value">{details.club.name}</strong>
                 </div>
               )}
             </div>
@@ -415,73 +355,34 @@ export default function ModerationCompare() {
         </div>
       </div>
 
-      {/* Комментарий и решение — только если не режим просмотра */}
-      {!isViewOnly && (
-      <div style={{ display: "flex", justifyContent: "center" }}>
-        <div style={{
-          background: "#1E293B",
-          border: "1px solid #334155",
-          borderRadius: "8px",
-          padding: "2rem",
-          maxWidth: "1200px",
-          width: "100%",
-        }}>
+      {/* Комментарий и решение — только если не режим просмотра и версия ещё не рассмотрена */}
+      {!isViewOnly && !isApproved && !isRejected && (
+      <div className="mod-compare-decide">
+        <div className="mod-compare-decide-card">
           <div style={{ marginBottom: "1.5rem" }}>
-            <label style={{ color: "#F8FAFC", display: "block", marginBottom: "0.75rem", fontWeight: 600 }}>
+            <label className="mod-compare-decide-label">
               Комментарий (при отклонении)
             </label>
             <textarea
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder="Укажите причину отклонения..."
-              style={{
-                width: "100%",
-                padding: "1rem",
-                borderRadius: "6px",
-                border: "1px solid #334155",
-                background: "#0F172A",
-                color: "#F8FAFC",
-                fontFamily: "inherit",
-                minHeight: "100px",
-                fontSize: "0.95rem",
-              }}
+              className="mod-compare-textarea"
             />
           </div>
 
-          <div style={{ display: "flex", gap: "1rem" }}>
+          <div className="mod-compare-decide-row">
             <button
               onClick={() => decide("approved")}
               disabled={deciding}
-              style={{
-                flex: 1,
-                padding: "1rem 1.5rem",
-                background: "#38BDF8",
-                color: "#0F172A",
-                border: "none",
-                borderRadius: "6px",
-                fontWeight: 600,
-                cursor: "pointer",
-                opacity: deciding ? 0.6 : 1,
-                fontSize: "0.95rem",
-              }}
+              className="mod-compare-approve mod-compare-btn"
             >
               {deciding ? "Обработка..." : "✓ Одобрить"}
             </button>
             <button
               onClick={() => decide("rejected")}
               disabled={deciding}
-              style={{
-                flex: 1,
-                padding: "1rem 1.5rem",
-                background: "#DC2626",
-                color: "#F8FAFC",
-                border: "none",
-                borderRadius: "6px",
-                fontWeight: 600,
-                cursor: "pointer",
-                opacity: deciding ? 0.6 : 1,
-                fontSize: "0.95rem",
-              }}
+              className="mod-compare-reject mod-compare-btn"
             >
               {deciding ? "Обработка..." : "✕ Отклонить"}
             </button>

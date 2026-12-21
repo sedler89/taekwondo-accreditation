@@ -1,11 +1,13 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { useTheme } from "../contexts/ThemeContext";
 import Badge from "./Badge";
+import { Button } from "./Button";
+import ftsoLogoLight from "../assets/ftso-light.png";
+import ftsoLogoDark from "../assets/ftso-dark.png";
 
 type TopBarProps = {
-  title: string;
-  subtitle: string;
   showBackButton?: boolean;
   pendingModeration?: number;
   pendingPasswordReset?: number;
@@ -14,8 +16,6 @@ type TopBarProps = {
 };
 
 export default function TopBar({
-  title,
-  subtitle,
   showBackButton = false,
   pendingModeration = 0,
   pendingPasswordReset = 0,
@@ -23,6 +23,7 @@ export default function TopBar({
   unreadNotifications = 0,
 }: TopBarProps) {
   const { user } = useAuth();
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const isAdmin = user?.role === "admin";
   const isCoach = user?.role === "coach";
@@ -42,78 +43,47 @@ export default function TopBar({
   return (
     <header className="topbar">
       <div
-        className="mark"
+        className="mark mark-logo"
         onClick={() => navigate(homeRoute)}
         style={{ cursor: "pointer" }}
       >
-        WT
+        <img src={(theme === "dark") ? ftsoLogoDark : ftsoLogoLight} alt="ФТСО" className="mark-img" />
       </div>
-      <div
-        onClick={() => navigate(homeRoute)}
-        style={{ cursor: "pointer" }}
-      >
-        <strong>{title}</strong>
-        <small>{subtitle}</small>
-      </div>
-      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "1rem" }}>
+      <div className="topbar-actions">
         {showBackButton && (
-          <button
+          <Button
             onClick={() => navigate(-1)}
-            style={{
-              padding: "0.5rem 1rem",
-              background: "#1E293B",
-              color: "#F8FAFC",
-              border: "none",
-              borderRadius: "4px",
-              cursor: "pointer",
-              fontSize: "0.875rem",
-            }}
+            variant="secondary"
+            size="sm"
           >
             ← Назад
-          </button>
+          </Button>
         )}
 
-        <span
+        <button
           onClick={() => navigate("/my-profile")}
-          style={{
-            fontSize: "0.875rem",
-            color: "#38BDF8",
-            cursor: "pointer",
-            fontWeight: "600",
-          }}
+          className="topbar-user"
         >
           {user?.last_name} {user?.first_name}
-          {" · "}
-          <span style={{ color: "#38BDF8", fontWeight: "600" }}>{roleRu}</span>
-        </span>
+          {" • "}
+          <span className="topbar-role">{roleRu}</span>
+        </button>
 
         {/* Поиск и уведомления для всех */}
         <Link
           to="/search"
-          style={{
-            padding: "0.5rem 1rem",
-            background: "#0891b2",
-            color: "#F8FAFC",
-            textDecoration: "none",
-            borderRadius: "4px",
-            fontSize: "0.875rem",
-          }}
+          className="topbar-search"
         >
           Поиск
         </Link>
         <Link
           to="/notifications"
-          style={{
-            position: "relative",
-            padding: "0.5rem 1rem",
-            background: "#1E293B",
-            color: "#F8FAFC",
-            textDecoration: "none",
-            borderRadius: "4px",
-            fontSize: "0.875rem",
-          }}
+          className="topbar-notifications"
         >
-          🔔
+          <svg className="notification-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
           <Badge count={unreadNotifications} />
         </Link>
 
@@ -130,61 +100,61 @@ function AthleteMenu() {
   const navigate = useNavigate();
 
   return (
-    <div style={{ position: "relative" }}>
+    <div className="topbar-menu">
       <button
         onClick={() => setOpen(!open)}
-        style={{
-          padding: "0.5rem 1rem",
-          background: "#64748B",
-          color: "#F8FAFC",
-          border: "none",
-          borderRadius: "4px",
-          cursor: "pointer",
-          fontSize: "0.875rem",
-        }}
+        className="topbar-menu-button"
       >
-        ☰
+        <span className="menu-icon">☰</span>
+        Меню
       </button>
 
       {open && (
         <>
           <div
             onClick={() => setOpen(false)}
-            style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 998 }}
+            className="topbar-menu-overlay"
           />
-          <div
-            style={{
-              position: "absolute",
-              top: "calc(100% + 0.5rem)",
-              right: 0,
-              background: "#1E293B",
-              border: "1px solid #334155",
-              borderRadius: "8px",
-              padding: "0.5rem",
-              minWidth: "220px",
-              zIndex: 999,
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.25rem",
-            }}
-          >
+          <div className="topbar-menu-dropdown">
             <button
               onClick={() => { setOpen(false); navigate("/my-requests"); }}
-              style={menuItemStyle}
+              className="topbar-menu-item"
             >
-              📋 Мои заявки
+              <svg className="menu-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+              </svg>
+              Мои заявки
             </button>
             <button
               onClick={() => { setOpen(false); navigate("/clubs"); }}
-              style={menuItemStyle}
+              className="topbar-menu-item"
             >
-              🏢 Клубы
+              <svg className="menu-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+              </svg>
+              Клубы
             </button>
             <button
               onClick={() => { setOpen(false); navigate("/settings"); }}
-              style={menuItemStyle}
+              className="topbar-menu-item"
             >
-              ⚙️ Настройки
+              <svg className="menu-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06-.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+              Настройки
+            </button>
+            <button
+              onClick={() => { setOpen(false); logout(); }}
+              className="topbar-menu-item topbar-menu-item-danger"
+            >
+              <svg className="menu-item-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              Выйти
             </button>
           </div>
         </>
@@ -192,15 +162,3 @@ function AthleteMenu() {
     </div>
   );
 }
-
-const menuItemStyle: React.CSSProperties = {
-  padding: "0.75rem 1rem",
-  background: "transparent",
-  color: "#F8FAFC",
-  border: "none",
-  borderRadius: "6px",
-  cursor: "pointer",
-  fontSize: "0.9rem",
-  textAlign: "left",
-  fontWeight: 500,
-};

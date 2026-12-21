@@ -28,8 +28,20 @@ function MyAthletes() {
 
   const [athletes, setAthletes] = React.useState<Athlete[]>([]);
   const [search, setSearch] = React.useState("");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const pageSize = 9;
+
+  // Debounce для поиска
+  React.useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+
+    return () => clearTimeout(timeoutId);
+  }, [search]);
 
   React.useEffect(() => {
     async function loadAthletes() {
@@ -37,15 +49,15 @@ function MyAthletes() {
       setError("");
       try {
         const headers = authHeaders();
-        const url = `${getBaseUrl()}/api/v1/athletes?q=${encodeURIComponent(search)}&include_archived=false`;
+        const url = `${getBaseUrl()}/api/v1/athletes?q=${encodeURIComponent(debouncedSearch)}&include_archived=false`;
 
         const response = await fetch(url, { headers });
         if (!response.ok) {
           throw new Error("Не удалось загрузить спортсменов");
         }
         const data = await response.json();
-        console.log("Загружено спортсменов (MyAthletes):", data.length, data.map((a: any) => ({ id: a.id, name: `${a.last_name} ${a.first_name}` })));
         setAthletes(data);
+        setCurrentPage(1);
       } catch (err) {
         setError("Не удалось загрузить список спортсменов");
         console.error(err);
@@ -55,7 +67,7 @@ function MyAthletes() {
     }
 
     loadAthletes();
-  }, [search, isCoach]);
+  }, [debouncedSearch, isCoach]);
 
   const openAthlete = (athleteId: number) => {
     navigate(`/profile/athlete/${athleteId}`);
@@ -64,13 +76,13 @@ function MyAthletes() {
   return (
     <>
       <TopBar
-        title="Мои спортсмены"
-        subtitle="Полный список вашей команды"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="athletes-section" style={{ padding: "2rem" }}>
+      <div className="welcome"><h1>Мои спортсмены</h1></div>
+
+      <section className="athletes-section">
         <div className="search-box">
           <span>⌕</span>
           <input
@@ -95,7 +107,7 @@ function MyAthletes() {
         )}
 
         <div className="athlete-list">
-          {athletes.map((athlete) => (
+          {athletes.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((athlete) => (
             <article
               className="athlete-card"
               key={athlete.id}
@@ -133,6 +145,20 @@ function MyAthletes() {
             </article>
           ))}
         </div>
+
+        {athletes.length > pageSize && (
+          <div className="pagination" style={{ marginTop: "2rem", display: "flex", justifyContent: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            {Array.from({ length: Math.ceil(athletes.length / pageSize) }, (_, i) => i + 1).map((page) => (
+              <button
+                key={page}
+                onClick={() => setCurrentPage(page)}
+                className={page === currentPage ? "pagination-btn pagination-btn-active" : "pagination-btn"}
+              >
+                {page}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
     </>
   );

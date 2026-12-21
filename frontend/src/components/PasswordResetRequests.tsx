@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
 import { useToast } from "../contexts/ToastContext";
-import { apiGet, apiSend } from "../api";
+import { apiGet, apiSend, filterOldRecords } from "../api";
 import Toast from "./Toast";
 import Paginated from "./Paginated";
 import TopBar from "./TopBar";
@@ -26,10 +26,10 @@ const STATUS_LABELS: Record<string, string> = {
   rejected: "Отклонена",
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  pending: "#F59E0B",
-  approved: "#4ADE80",
-  rejected: "#F87171",
+const STATUS_CLASSES: Record<string, string> = {
+  pending: "status-pending",
+  approved: "status-approved",
+  rejected: "status-rejected",
 };
 
 export default function PasswordResetRequests() {
@@ -63,7 +63,8 @@ export default function PasswordResetRequests() {
     setError("");
     try {
       const data = await apiGet<PasswordResetRequest[]>("/api/v1/password-reset-requests");
-      setRequests(data);
+      const filtered = filterOldRecords(data, "created_at");
+      setRequests(filtered);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить заявки.");
     } finally {
@@ -162,20 +163,14 @@ export default function PasswordResetRequests() {
   return (
     <main className="shell">
       <TopBar
-        title="Восстановление пароля"
-        subtitle="Заявки на сброс пароля"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">БЕЗОПАСНОСТЬ</p>
+
+      <div className="welcome">
         <h1>Восстановление пароля</h1>
-        <p>
-          {isAdmin && `${requests.length} заявок на рассмотрении.`}
-          {(isCoach || isAthlete) && "Если вы забыли пароль, подайте заявку администратору."}
-        </p>
-      </section>
+      </div>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}
@@ -190,14 +185,14 @@ export default function PasswordResetRequests() {
               </div>
 
               {myPendingRequest ? (
-                <div className="competition-card">
-                  <div className="competition-card-content">
-                    <strong>Заявка на рассмотрении</strong>
+                <div className="competition-card request-card">
+                  <div className="request-card-content">
+                    <strong className="request-card-title">Заявка на рассмотрении</strong>
                     <span>Статус: {STATUS_LABELS.pending}</span>
-                    {myPendingRequest.message && <p>{myPendingRequest.message}</p>}
-                    <small>Подана {new Date(myPendingRequest.created_at).toLocaleString("ru-RU")}</small>
+                    {myPendingRequest.message && <p className="request-card-message">{myPendingRequest.message}</p>}
+                    <small className="request-card-date">Подана {new Date(myPendingRequest.created_at).toLocaleString("ru-RU")}</small>
                   </div>
-                  <span style={{ color: STATUS_COLORS.pending, fontWeight: 600 }}>
+                  <span className={`request-card-status ${STATUS_CLASSES.pending}`}>
                     {STATUS_LABELS.pending}
                   </span>
                 </div>
@@ -236,52 +231,36 @@ export default function PasswordResetRequests() {
               pageSize={10}
               emptyMessage="Заявок нет"
               renderItem={(request) => (
-                <div className="competition-card" key={request.id}>
-                  <div className="competition-card-content">
-                    <strong>Заявка #{request.id}</strong>
-                    {request.message && <p>{request.message}</p>}
-                    <small>
+                <div className="competition-card request-card" key={request.id}>
+                  <div className="request-card-content">
+                    <strong className="request-card-title">Заявка #{request.id}</strong>
+                    {request.message && <p className="request-card-message">{request.message}</p>}
+                    <small className="request-card-date">
                       Подана {new Date(request.created_at).toLocaleString("ru-RU")}
                     </small>
                   </div>
 
                   {reviewingRequestId === request.id ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", minWidth: "280px" }}>
-                      <label style={{ color: "#CBD5E1", fontSize: "0.875rem" }}>
+                    <div className="request-card-review">
+                      <label className="request-card-message">
                         Новый пароль *
-                        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
+                        <div className="request-card-review-row" style={{ marginTop: "0.5rem" }}>
                           <input
                             type="text"
+                            className="request-card-password-input"
                             placeholder="Не менее 6 символов"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
-                            style={{
-                              flex: 1,
-                              padding: "0.5rem",
-                              borderRadius: "4px",
-                              border: "1px solid #334155",
-                              background: "#0F172A",
-                              color: "#F8FAFC",
-                            }}
                           />
                           <button
                             onClick={generatePassword}
-                            style={{
-                              padding: "0.5rem 0.75rem",
-                              background: "#1E293B",
-                              color: "#F8FAFC",
-                              border: "none",
-                              borderRadius: "4px",
-                              cursor: "pointer",
-                              fontSize: "0.75rem",
-                              whiteSpace: "nowrap",
-                            }}
+                            className="request-card-auto-btn"
                           >
                             Авто
                           </button>
                         </div>
                       </label>
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <div className="request-card-review-row">
                         <button
                           className="add-button"
                           style={{ flex: 1 }}
@@ -335,17 +314,17 @@ export default function PasswordResetRequests() {
               onDeleteHistory={deleteClosedItems}
               getIsHistoryItem={(item) => item.status === "approved" || item.status === "rejected"}
               renderItem={(request) => (
-                <div className="competition-card" key={request.id}>
-                  <div className="competition-card-content">
-                    <strong>Заявка #{request.id}</strong>
-                    {request.message && <p>{request.message}</p>}
-                    <small>
+                <div className="competition-card request-card" key={request.id}>
+                  <div className="request-card-content">
+                    <strong className="request-card-title">Заявка #{request.id}</strong>
+                    {request.message && <p className="request-card-message">{request.message}</p>}
+                    <small className="request-card-date">
                       Подана {new Date(request.created_at).toLocaleString("ru-RU")}
                       {request.reviewed_at && ` · Рассмотрена ${new Date(request.reviewed_at).toLocaleString("ru-RU")}`}
                       {request.admin_comment && ` · ${request.admin_comment}`}
                     </small>
                   </div>
-                  <span style={{ color: STATUS_COLORS[request.status], fontWeight: 600 }}>
+                  <span className={`request-card-status ${STATUS_CLASSES[request.status]}`}>
                     {STATUS_LABELS[request.status]}
                   </span>
                 </div>

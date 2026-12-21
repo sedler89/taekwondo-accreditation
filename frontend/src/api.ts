@@ -65,22 +65,6 @@ export function fileUrl(path: string): string {
   return "";
 }
 
-export function removeFromAllSearchHistories(id: number, type: "athlete" | "coach") {
-  // Удаляем элемент из историй поиска всех пользователей
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith("searchHistory_")) {
-      try {
-        const history = JSON.parse(localStorage.getItem(key) || "[]");
-        const updated = history.filter((item: any) => !(item.type === type && Number(item.id) === Number(id)));
-        if (updated.length !== history.length) {
-          localStorage.setItem(key, JSON.stringify(updated));
-        }
-      } catch {}
-    }
-  }
-}
-
 /** Универсальный GET с авторизацией */
 export async function apiGet<T>(path: string): Promise<T> {
   const response = await fetch(`${getBaseUrl()}${path}`, {
@@ -109,8 +93,8 @@ export async function apiSend<T>(
 ): Promise<T> {
   const response = await fetch(`${getBaseUrl()}${path}`, {
     method,
-    headers: jsonHeaders(),
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body !== undefined && body !== null ? jsonHeaders() : authHeaders(),
+    ...(body !== undefined && body !== null && { body: JSON.stringify(body) }),
   });
 
   if (!response.ok) {
@@ -169,6 +153,22 @@ export async function pingServer(url: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Удаляет записи старше 1 месяца по указанному полю даты */
+export function filterOldRecords<T extends Record<string, any>>(
+  items: T[],
+  dateField: "created_at" | "reviewed_at" | "timestamp" | "read_at" = "created_at"
+): T[] {
+  const oneMonthAgo = new Date();
+  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+
+  return items.filter((item) => {
+    const dateStr = item[dateField];
+    if (!dateStr) return true;
+    const date = new Date(dateStr);
+    return date > oneMonthAgo;
+  });
 }
 
 export { ApiError };

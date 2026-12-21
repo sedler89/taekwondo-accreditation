@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import PasswordInput from './PasswordInput';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -33,7 +34,26 @@ export default function Login() {
       alignItems: 'center',
       justifyContent: 'center',
       background: '#0F172A',
+      position: 'relative',
     }}>
+      <button
+        type="button"
+        onClick={() => navigate('/')}
+        style={{
+          position: 'absolute',
+          top: '1.5rem',
+          left: '1.5rem',
+          padding: '0.5rem 1rem',
+          background: 'transparent',
+          border: '1px solid #475569',
+          borderRadius: '4px',
+          color: '#CBD5E1',
+          fontSize: '0.875rem',
+          cursor: 'pointer',
+        }}
+      >
+        ← Назад
+      </button>
       <div style={{
         background: '#1E293B',
         padding: '2rem',
@@ -88,14 +108,12 @@ export default function Login() {
             }}>
               Пароль
             </label>
-            <input
-              type="password"
+            <PasswordInput
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               disabled={loading}
               style={{
-                width: '100%',
                 padding: '0.75rem',
                 background: '#0F172A',
                 border: '1px solid #334155',

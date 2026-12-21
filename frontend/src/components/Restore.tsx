@@ -1,6 +1,8 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { getBaseUrl } from "../api";
+import * as pako from "pako";
+import PasswordInput from "./PasswordInput";
 
 export default function Restore() {
   const navigate = useNavigate();
@@ -18,8 +20,21 @@ export default function Restore() {
     setError("");
 
     try {
-      const text = await file.text();
-      const backup = JSON.parse(text);
+      const arrayBuffer = await file.arrayBuffer();
+      let jsonText: string;
+
+      // Проверяем, gzip ли файл (начинается с 1f 8b)
+      const header = new Uint8Array(arrayBuffer.slice(0, 2));
+      if (header[0] === 0x1f && header[1] === 0x8b) {
+        // Это gzip, распаковываем
+        const decompressed = pako.inflate(new Uint8Array(arrayBuffer), { to: "string" });
+        jsonText = decompressed;
+      } else {
+        // Это простой текст (для совместимости со старыми бэкапами)
+        jsonText = new TextDecoder().decode(arrayBuffer);
+      }
+
+      const backup = JSON.parse(jsonText);
 
       const response = await fetch(`${getBaseUrl()}/api/v1/restore`, {
         method: "POST",
@@ -74,32 +89,31 @@ export default function Restore() {
           </div>
         )}
 
-        <form onSubmit={handleRestore} style={{ display: "flex", flexDirection: "column", gap: "1.25rem", textAlign: "left" }}>
+        <form onSubmit={handleRestore} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           <div>
-            <label style={{ color: "#CBD5E1", display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", fontWeight: 600 }}>
-              Файл резервной копии (.json)
+            <label style={{ color: "#CBD5E1", display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", fontWeight: 600, textAlign: "center" }}>
+              Файл резервной копии (.json или .json.gz)
             </label>
             <input
               type="file"
-              accept=".json"
+              accept=".json,.gz"
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               required
               style={{ width: "100%", padding: "0.65rem", borderRadius: "6px", border: "1px solid #334155", background: "#0F172A", color: "#F8FAFC", fontSize: "0.9rem", boxSizing: "border-box" }}
             />
-            {file && <small style={{ color: "#6EE7B7", marginTop: "0.25rem", display: "block" }}>✓ {file.name}</small>}
+            {file && <small style={{ color: "#6EE7B7", marginTop: "0.25rem", display: "block", textAlign: "center" }}>✓ {file.name}</small>}
           </div>
 
           <div>
-            <label style={{ color: "#CBD5E1", display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", fontWeight: 600 }}>
+            <label style={{ color: "#CBD5E1", display: "block", marginBottom: "0.5rem", fontSize: "0.9rem", fontWeight: 600, textAlign: "center" }}>
               Секретный ключ
             </label>
-            <input
-              type="password"
+            <PasswordInput
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               placeholder="Введите секретный ключ..."
               required
-              style={{ width: "100%", padding: "0.65rem", borderRadius: "6px", border: "1px solid #334155", background: "#0F172A", color: "#F8FAFC", fontSize: "0.9rem", boxSizing: "border-box" }}
+              style={{ padding: "0.65rem", borderRadius: "6px", border: "1px solid #334155", background: "#0F172A", color: "#F8FAFC", fontSize: "0.9rem", boxSizing: "border-box" }}
             />
           </div>
 

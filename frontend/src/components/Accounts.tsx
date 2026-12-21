@@ -165,21 +165,16 @@ export default function Accounts() {
     setDeleting(true);
     setError("");
     try {
-      console.log("Удаляем пользователя:", accountId);
       const response = await fetch(`${getBaseUrl()}/api/v1/users/${accountId}`, {
         method: "DELETE",
         headers: authHeaders(),
       });
 
-      console.log("Delete response status:", response.status);
-
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        console.log("Delete error:", errorData);
         throw new Error(errorData.detail || "Не удалось удалить пользователя");
       }
 
-      console.log("Пользователь удален успешно");
       showToast("Пользователь удален");
       setDeleteConfirm(null);
       await loadAccounts();
@@ -194,20 +189,13 @@ export default function Accounts() {
   return (
     <main className="shell">
       <TopBar
-        title="Учетные записи"
-        subtitle={isAdmin ? "Все пользователи системы" : "Мои спортсмены"}
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</p>
-        <h1>Логины и пароли</h1>
-        <p>
-          {isAdmin && `${accounts.length} учетных записей в системе.`}
-          {isCoach && `${accounts.length} спортсменов под вашим управлением.`}
-        </p>
-      </section>
+      <div className="welcome">
+        <h1>Учетные записи</h1>
+      </div>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}
@@ -215,65 +203,29 @@ export default function Accounts() {
       {!loading && (
         <>
           {isAdmin && (
-            <div className="athletes-section" style={{ marginBottom: "2rem" }}>
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+            <div className="athletes-section">
+              <div className="filter-tabs">
                 <button
+                  className={`filter-tab ${filter === "all" ? "active" : ""}`}
                   onClick={() => setFilter("all")}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: filter === "all" ? "#176b45" : "#e8f1e9",
-                    color: filter === "all" ? "#fff" : "#176b45",
-                    border: "none",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    fontWeight: 700,
-                    fontSize: "0.875rem",
-                  }}
                 >
                   Все ({accounts.length})
                 </button>
                 <button
+                  className={`filter-tab ${filter === "admin" ? "active" : ""}`}
                   onClick={() => setFilter("admin")}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: filter === "admin" ? "#176b45" : "#e8f1e9",
-                    color: filter === "admin" ? "#fff" : "#176b45",
-                    border: "none",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    fontWeight: 700,
-                    fontSize: "0.875rem",
-                  }}
                 >
                   Админы ({accounts.filter((a) => a.role === "admin").length})
                 </button>
                 <button
+                  className={`filter-tab ${filter === "coach" ? "active" : ""}`}
                   onClick={() => setFilter("coach")}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: filter === "coach" ? "#176b45" : "#e8f1e9",
-                    color: filter === "coach" ? "#fff" : "#176b45",
-                    border: "none",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    fontWeight: 700,
-                    fontSize: "0.875rem",
-                  }}
                 >
                   Тренеры ({accounts.filter((a) => a.role === "coach").length})
                 </button>
                 <button
+                  className={`filter-tab ${filter === "athlete" ? "active" : ""}`}
                   onClick={() => setFilter("athlete")}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: filter === "athlete" ? "#176b45" : "#e8f1e9",
-                    color: filter === "athlete" ? "#fff" : "#176b45",
-                    border: "none",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    fontWeight: 700,
-                    fontSize: "0.875rem",
-                  }}
                 >
                   Спортсмены ({accounts.filter((a) => a.role === "athlete").length})
                 </button>
@@ -282,43 +234,19 @@ export default function Accounts() {
           )}
 
           {/* Поиск */}
-          <div className="athletes-section" style={{ marginBottom: "1.5rem" }}>
+          <div className="athletes-section">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Поиск по ФИО или логину..."
-              style={{
-                width: "100%",
-                padding: "0.75rem",
-                borderRadius: "8px",
-                border: "1px solid #e8ece7",
-                background: "#fff",
-                color: "#1a2e1c",
-                fontSize: "0.95rem",
-                boxSizing: "border-box",
-              }}
+              className="search-input"
             />
           </div>
 
           <div className="athletes-section">
-            <div style={{
-              background: "#fff",
-              borderRadius: "16px",
-              border: "1px solid #e8ece7",
-              overflow: "hidden",
-            }}>
-              <div style={{
-                display: "grid",
-                gridTemplateColumns: isAdmin ? "2fr 1.5fr 1.5fr 1fr 80px 80px" : "2fr 1.5fr 1.5fr 80px 80px",
-                gap: "1rem",
-                padding: "1rem 1.5rem",
-                background: "#f6f8f5",
-                borderBottom: "1px solid #e8ece7",
-                fontWeight: 700,
-                fontSize: "0.875rem",
-                color: "#465149",
-              }}>
+            <div className="user-list-table">
+              <div className={`user-list-header ${isAdmin ? "" : "coach-view"}`}>
                 <div>ФИО</div>
                 <div>Логин</div>
                 <div>Пароль</div>
@@ -328,7 +256,7 @@ export default function Accounts() {
               </div>
 
               {filteredAccounts.length === 0 && (
-                <div className="empty-state" style={{ margin: "2rem" }}>
+                <div className="empty-state">
                   <strong>Учетных записей нет</strong>
                   <p>Список пуст.</p>
                 </div>
@@ -337,79 +265,54 @@ export default function Accounts() {
               {paginatedAccounts.map((acc) => (
                 <div
                   key={acc.id}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: isAdmin ? "2fr 1.5fr 1.5fr 1fr 80px 80px" : "2fr 1.5fr 1.5fr 80px 80px",
-                    gap: "1rem",
-                    padding: "1rem 1.5rem",
-                    borderBottom: "1px solid #edf0ec",
-                    alignItems: "center",
-                  }}
+                  className={`user-list-item ${isAdmin ? "" : "coach-view"}`}
                 >
                   <div>
-                    <strong style={{ display: "block", marginBottom: "0.25rem" }}>
+                    <strong className="user-list-name">
                       {acc.last_name} {acc.first_name} {acc.middle_name || ""}
                     </strong>
                     {!acc.is_active && (
-                      <small style={{ color: "#a82032" }}>Заблокирован</small>
+                      <span className="user-list-status">Заблокирован</span>
                     )}
                   </div>
-                  <div style={{ fontFamily: "monospace", fontSize: "0.9rem" }}>
+                  <div className="user-list-username">
                     {acc.username}
                   </div>
-                  <div style={{ fontFamily: "monospace", fontSize: "0.9rem", color: "#176b45", fontWeight: 600 }}>
+                  <div className="user-list-password">
                     {acc.plain_password}
                   </div>
                   {isAdmin && (
                     <div>
-                      <span style={{
-                        padding: "0.25rem 0.6rem",
-                        background: "#e8f1e9",
-                        color: "#176b45",
-                        borderRadius: "6px",
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                      }}>
+                      <span className="user-list-role">
                         {ROLE_LABELS[acc.role]}
                       </span>
                     </div>
                   )}
-                  <div>
+                  <div className="user-list-actions">
                     <button
+                      className="user-list-action-btn"
                       onClick={() => copyToClipboard(`Логин: ${acc.username}\nПароль: ${acc.plain_password}`)}
-                      style={{
-                        padding: "0.4rem 0.6rem",
-                        background: "#e8f1e9",
-                        color: "#176b45",
-                        border: "none",
-                        borderRadius: "6px",
-                        cursor: "pointer",
-                        fontSize: "1.2rem",
-                      }}
                       title="Скопировать логин и пароль"
                     >
-                      📋
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                      </svg>
                     </button>
                   </div>
                   {isAdmin && (
-                    <div>
+                    <div className="user-list-actions">
                       <button
-                        onClick={() => {
-                          console.log("Клик на удаление, accountId:", acc.id);
-                          setDeleteConfirm(acc.id);
-                        }}
-                        style={{
-                          padding: "0.4rem 0.6rem",
-                          background: "#fee2e2",
-                          color: "#a82032",
-                          border: "none",
-                          borderRadius: "6px",
-                          cursor: "pointer",
-                          fontSize: "1.2rem",
-                        }}
+                        className="user-list-action-btn user-list-delete-btn"
+                        onClick={() => setDeleteConfirm(acc.id)}
                         title="Удалить пользователя"
                       >
-                        🗑️
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="3 6 5 6 21 6"/>
+                          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                          <line x1="10" y1="11" x2="10" y2="17"/>
+                          <line x1="14" y1="11" x2="14" y2="17"/>
+                        </svg>
                       </button>
                     </div>
                   )}
@@ -419,37 +322,21 @@ export default function Accounts() {
 
             {/* Пагинация */}
             {totalPages > 1 && (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", marginTop: "1.5rem" }}>
+              <div className="pagination-controls">
                 <button
+                  className="pagination-btn"
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: currentPage === 1 ? "#e8ece7" : "#176b45",
-                    color: currentPage === 1 ? "#94A3B8" : "#fff",
-                    border: "none",
-                    borderRadius: "6px",
-                    cursor: currentPage === 1 ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                  }}
                 >
                   ← Назад
                 </button>
-                <span style={{ color: "#465149", fontSize: "0.9rem", padding: "0 0.5rem" }}>
+                <span className="pagination-info">
                   Страница {currentPage} из {totalPages} · Записей: {filteredAccounts.length}
                 </span>
                 <button
+                  className="pagination-btn"
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   disabled={currentPage === totalPages}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: currentPage === totalPages ? "#e8ece7" : "#176b45",
-                    color: currentPage === totalPages ? "#94A3B8" : "#fff",
-                    border: "none",
-                    borderRadius: "6px",
-                    cursor: currentPage === totalPages ? "not-allowed" : "pointer",
-                    fontWeight: 600,
-                  }}
                 >
                   Вперёд →
                 </button>

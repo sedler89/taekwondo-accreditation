@@ -2,6 +2,7 @@ import React from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
+import { useTheme } from "../contexts/ThemeContext";
 import { apiGet, apiSend, apiUpload, fileUrl as photoUrl, authHeaders, getBaseUrl } from "../api";
 import CropPhoto from "../CropPhoto";
 import TopBar from "./TopBar";
@@ -31,6 +32,7 @@ export default function ClubDetail() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const { unreadNotifications } = useNotifications();
+  const { theme } = useTheme();
   const [club, setClub] = React.useState<Club | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
@@ -44,8 +46,9 @@ export default function ClubDetail() {
   const [members, setMembers] = React.useState<ClubMember[]>([]);
   const [membersSearch, setMembersSearch] = React.useState("");
   const [membersLoading, setMembersLoading] = React.useState(false);
-  const [showAllCoaches, setShowAllCoaches] = React.useState(false);
-  const [showAllAthletes, setShowAllAthletes] = React.useState(false);
+  const [modalType, setModalType] = React.useState<"coaches" | "athletes" | null>(null);
+  const [modalPage, setModalPage] = React.useState(1);
+  const [modalSearch, setModalSearch] = React.useState("");
 
   const isAdmin = user?.role === "admin";
 
@@ -102,7 +105,6 @@ export default function ClubDetail() {
       const response = await fetch(`${getBaseUrl()}/api/v1/clubs/${id}/members`, { headers });
       if (response.ok) {
         const data = await response.json();
-        console.log("Loaded club members:", data);
         setMembers(data);
       }
     } catch (err) {
@@ -170,8 +172,6 @@ export default function ClubDetail() {
   return (
     <main className="shell">
       <TopBar
-        title="Клуб"
-        subtitle="Информация и настройки"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
@@ -182,18 +182,18 @@ export default function ClubDetail() {
         {editing ? (
           <form className="competition-card" onSubmit={handleSave}>
             {/* Загрузка фото напрямую без кадрирования */}
-            <div style={{ textAlign: "center", marginBottom: "1.5rem" }}>
+            <div className="club-detail-photo-wrap">
               {club.photo_path && (
                 <img
                   src={photoUrl(club.photo_path)}
                   alt={club.name}
-                  style={{ maxWidth: "400px", maxHeight: "260px", objectFit: "contain", borderRadius: "8px", marginBottom: "1rem", display: "block", margin: "0 auto 1rem" }}
+                  className="club-detail-photo"
                 />
               )}
               <label style={{ cursor: uploadingPhoto ? "not-allowed" : "pointer", opacity: uploadingPhoto ? 0.6 : 1 }}>
-                <div style={{ display: "inline-block", padding: "0.6rem 1.2rem", background: "#e8f1e9", border: "1px solid #b6d4b8", borderRadius: "6px", color: "#176b45", fontSize: "0.875rem", fontWeight: 600 }}>
+                <span className="club-detail-upload-btn">
                   {uploadingPhoto ? "Загружаем..." : (club.photo_path ? "Сменить логотип" : "Загрузить логотип")}
-                </div>
+                </span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -226,20 +226,7 @@ export default function ClubDetail() {
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Город, секции, достижения..."
                   rows={6}
-                  style={{
-                    padding: "0.65rem",
-                    borderRadius: "4px",
-                    border: "1px solid #ccc",
-                    background: "#fff",
-                    color: "#1a2e1c",
-                    fontFamily: "inherit",
-                    fontSize: "0.95rem",
-                    resize: "vertical",
-                    lineHeight: "1.6",
-                    wordBreak: "break-word",
-                    overflowWrap: "break-word",
-                    whiteSpace: "pre-wrap",
-                  }}
+                  className="club-detail-textarea"
                 />
               </label>
             </div>
@@ -262,36 +249,32 @@ export default function ClubDetail() {
             </div>
           </form>
         ) : (
-          <div style={{ textAlign: "center", padding: "2rem 0" }}>
+          <div className="club-detail-view">
             {/* Логотип крупный по центру */}
             {photoUrl(club.photo_path || "") ? (
               <img
                 src={photoUrl(club.photo_path || "")}
                 alt={club.name}
-                style={{ maxWidth: "420px", maxHeight: "280px", objectFit: "contain", display: "block", margin: "0 auto 1.5rem" }}
+                className="club-detail-logo"
               />
             ) : (
-              <div style={{ width: "160px", height: "160px", borderRadius: "16px", background: "#e8f1e9", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "4rem", margin: "0 auto 1.5rem" }}>
+              <div className="club-detail-logo-placeholder">
                 {club.name.charAt(0).toUpperCase()}
               </div>
             )}
 
             {/* Название */}
-            <h1 style={{ fontSize: "1.75rem", fontWeight: 700, color: "#1a2e1c", marginBottom: "0.75rem" }}>
-              {club.name}
-            </h1>
+            <h1 className="club-detail-name">{club.name}</h1>
 
             {/* Описание */}
             {club.description ? (
-              <p style={{ color: "#465149", maxWidth: "480px", margin: "0 auto 1.5rem", lineHeight: "1.6", whiteSpace: "pre-wrap", textAlign: "justify", wordBreak: "break-word", overflowWrap: "break-word" }}>
-                {club.description}
-              </p>
+              <p className="club-detail-desc">{club.description}</p>
             ) : (
-              <p style={{ color: "#94A3B8", marginBottom: "1.5rem" }}>Описание отсутствует</p>
+              <p style={{ color: "var(--color-text-tertiary)", marginBottom: "1.5rem" }}>Описание отсутствует</p>
             )}
 
             {isAdmin && (
-              <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center" }}>
+              <div className="club-detail-actions">
                 <button className="add-button" onClick={() => setEditing(true)}>
                   Редактировать
                 </button>
@@ -312,7 +295,7 @@ export default function ClubDetail() {
         </div>
 
         {membersLoading ? (
-          <p style={{ color: "#94A3B8" }}>Загружаем...</p>
+          <p className="club-detail-loading">Загружаем...</p>
         ) : members.length === 0 ? (
           <div className="empty-state">
             <strong>Членов клуба нет</strong>
@@ -324,29 +307,21 @@ export default function ClubDetail() {
             <div style={{ marginBottom: "1.5rem" }}>
               <input
                 type="text"
+                className="members-search"
                 placeholder="Поиск по ФИО или логину..."
                 value={membersSearch}
                 onChange={(e) => setMembersSearch(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "0.75rem",
-                  borderRadius: "6px",
-                  border: "1px solid #334155",
-                  background: "#0F172A",
-                  color: "#F8FAFC",
-                  fontSize: "0.95rem",
-                }}
               />
             </div>
 
             {/* Тренеры */}
             {coaches.length > 0 && (
               <div style={{ marginBottom: "2rem" }}>
-                <h3 style={{ color: "#0F172A", marginBottom: "1rem", fontWeight: 600 }}>
+                <h3 className="members-section-title">
                   Тренеры ({coaches.length})
                 </h3>
                 <div className="athlete-list">
-                  {(showAllCoaches ? coaches : coaches.slice(0, 3)).map((member) => (
+                  {coaches.slice(0, 3).map((member) => (
                     <Link
                       to={`/profile/coach/${member.id}`}
                       key={member.id}
@@ -364,7 +339,7 @@ export default function ClubDetail() {
                           <h3>
                             {member.last_name} {member.first_name} {member.middle_name || ""}
                           </h3>
-                          <small style={{ color: "#64748B" }}>@{member.username}</small>
+                          <small className="member-username">@{member.username}</small>
                         </div>
                       </article>
                     </Link>
@@ -372,19 +347,10 @@ export default function ClubDetail() {
                 </div>
                 {coaches.length > 3 && (
                   <button
-                    onClick={() => setShowAllCoaches(!showAllCoaches)}
-                    style={{
-                      marginTop: "1rem",
-                      padding: "0.5rem 1rem",
-                      background: "#1E293B",
-                      color: "#F8FAFC",
-                      border: "1px solid #334155",
-                      borderRadius: "4px",
-                      cursor: "pointer",
-                      fontSize: "0.875rem",
-                    }}
+                    onClick={() => { setModalType("coaches"); setModalPage(1); setModalSearch(""); }}
+                    className="members-toggle-btn"
                   >
-                    {showAllCoaches ? "Скрыть" : "Показать все"}
+                    Показать все
                   </button>
                 )}
               </div>
@@ -393,11 +359,11 @@ export default function ClubDetail() {
             {/* Спортсмены */}
             {athletes.length > 0 && (
               <div>
-                <h3 style={{ color: "#0F172A", marginBottom: "1rem", fontWeight: 600 }}>
+                <h3 className="members-section-title">
                   Спортсмены ({athletes.length})
                 </h3>
                 <div className="athlete-list">
-                  {(showAllAthletes ? athletes : athletes.slice(0, 3)).map((member) => (
+                  {athletes.slice(0, 3).map((member) => (
                     member.athlete_id ? (
                       <Link
                         to={`/profile/athlete/${member.athlete_id}`}
@@ -416,7 +382,7 @@ export default function ClubDetail() {
                             <h3>
                               {member.last_name} {member.first_name} {member.middle_name || ""}
                             </h3>
-                            <small style={{ color: "#64748B" }}>@{member.username}</small>
+                            <small className="member-username">@{member.username}</small>
                           </div>
                         </article>
                       </Link>
@@ -433,7 +399,7 @@ export default function ClubDetail() {
                           <h3>
                             {member.last_name} {member.first_name} {member.middle_name || ""}
                           </h3>
-                          <small style={{ color: "#64748B" }}>@{member.username}</small>
+                          <small className="member-username">@{member.username}</small>
                         </div>
                       </article>
                     )
@@ -441,19 +407,10 @@ export default function ClubDetail() {
                 </div>
                 {athletes.length > 3 && (
                   <button
-                    onClick={() => setShowAllAthletes(!showAllAthletes)}
-                    style={{
-                      marginTop: "1rem",
-                      padding: "0.5rem 1rem",
-                      background: "#1E293B",
-                      color: "#F8FAFC",
-                      border: "1px solid #334155",
-                      borderRadius: "4px",
-                      cursor: "pointer",
-                      fontSize: "0.875rem",
-                    }}
+                    onClick={() => { setModalType("athletes"); setModalPage(1); setModalSearch(""); }}
+                    className="members-toggle-btn"
                   >
-                    {showAllAthletes ? "Скрыть" : "Показать все"}
+                    Показать все
                   </button>
                 )}
               </div>
@@ -479,6 +436,167 @@ export default function ClubDetail() {
         onConfirm={confirmDelete}
         onCancel={() => setShowDeleteDialog(false)}
       />
+
+      {/* Модальное окно со списком членов */}
+      {modalType && (
+        <>
+          <style>{theme === "dark" ? `
+            .club-modal-scroll::-webkit-scrollbar {
+              width: 8px;
+            }
+            .club-modal-scroll::-webkit-scrollbar-track {
+              background: #0F172A;
+            }
+            .club-modal-scroll::-webkit-scrollbar-thumb {
+              background: #334155;
+              border-radius: 4px;
+            }
+            .club-modal-scroll::-webkit-scrollbar-thumb:hover {
+              background: #475569;
+            }
+          ` : ""}</style>
+          <div style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(0,0,0,0.5)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+          }}>
+            <div style={{
+              background: theme === "dark" ? "#1E293B" : "white",
+              borderRadius: "12px",
+              padding: "2rem",
+              maxWidth: "600px",
+              width: "90%",
+              maxHeight: "80vh",
+              display: "flex",
+              flexDirection: "column",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+                <h3 style={{ margin: 0, color: theme === "dark" ? "#F8FAFC" : "#000" }}>
+                  {modalType === "coaches" ? "Все тренеры" : "Все спортсмены"}
+                </h3>
+                <button onClick={() => setModalType(null)} style={{
+                  background: "transparent",
+                  border: "none",
+                  fontSize: "1.5rem",
+                  cursor: "pointer",
+                  color: theme === "dark" ? "#F8FAFC" : "#000",
+                }}>✕</button>
+              </div>
+
+              <input
+                type="text"
+                value={modalSearch}
+                onChange={(e) => { setModalSearch(e.target.value); setModalPage(1); }}
+                placeholder="Поиск по имени..."
+                style={{
+                  width: "100%",
+                  padding: "0.75rem",
+                  marginBottom: "1rem",
+                  border: theme === "dark" ? "1px solid #334155" : "1px solid #e2e8f0",
+                  borderRadius: "6px",
+                  fontSize: "1rem",
+                  background: theme === "dark" ? "#0F172A" : "white",
+                  color: theme === "dark" ? "#F8FAFC" : "#000",
+                }}
+              />
+
+              <div style={{
+                flex: 1,
+                overflowY: "auto",
+                marginBottom: "1rem",
+                ...(theme === "dark" ? {
+                  scrollbarColor: "#334155 #0F172A",
+                } : {})
+              }} className="club-modal-scroll">
+              {(() => {
+                const list = modalType === "coaches" ? coaches : athletes;
+                const filtered = list.filter(m =>
+                  `${m.last_name} ${m.first_name} ${m.middle_name || ""}`.toLowerCase().includes(modalSearch.toLowerCase())
+                );
+                const pageSize = 10;
+                const totalPages = Math.ceil(filtered.length / pageSize);
+                const start = (modalPage - 1) * pageSize;
+                const paged = filtered.slice(start, start + pageSize);
+
+                return paged.length === 0 ? (
+                  <p style={{ textAlign: "center", padding: "2rem", color: theme === "dark" ? "#94A3B8" : "#64748b" }}>Не найдено</p>
+                ) : (
+                  <>
+                    <div style={{ display: "grid", gap: "0.75rem" }}>
+                      {paged.map((member) => (
+                        <div key={member.id} style={{
+                          padding: "1rem",
+                          background: theme === "dark" ? "#0F172A" : "#f8fafc",
+                          borderRadius: "6px",
+                          border: theme === "dark" ? "1px solid #334155" : "1px solid #e2e8f0",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}>
+                          <div>
+                            <strong style={{ color: theme === "dark" ? "#F8FAFC" : "#000" }}>{member.last_name} {member.first_name} {member.middle_name || ""}</strong>
+                            <small style={{ display: "block", color: theme === "dark" ? "#94A3B8" : "#64748b" }}>@{member.username}</small>
+                          </div>
+                          <button
+                            onClick={() => {
+                              if (modalType === "coaches") {
+                                navigate(`/profile/coach/${member.id}`);
+                              } else if (member.athlete_id) {
+                                navigate(`/profile/athlete/${member.athlete_id}`);
+                              }
+                              setModalType(null);
+                            }}
+                            style={{
+                              padding: "0.5rem 1rem",
+                              background: "#23784d",
+                              color: "white",
+                              border: "none",
+                              borderRadius: "6px",
+                              cursor: "pointer",
+                              fontSize: "0.875rem",
+                            }}
+                          >
+                            Перейти
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {totalPages > 1 && (
+                      <div style={{ display: "flex", justifyContent: "center", gap: "0.5rem", marginTop: "1rem", flexWrap: "wrap" }}>
+                        {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                          <button
+                            key={page}
+                            onClick={() => setModalPage(page)}
+                            style={{
+                              padding: "0.5rem 0.75rem",
+                              background: modalPage === page ? "#23784d" : (theme === "dark" ? "#334155" : "#e2e8f0"),
+                              color: modalPage === page ? "white" : (theme === "dark" ? "#F8FAFC" : "#000"),
+                              border: "none",
+                              borderRadius: "4px",
+                              cursor: "pointer",
+                              fontSize: "0.875rem",
+                            }}
+                          >
+                            {page}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+        </>
+      )}
     </main>
   );
 }

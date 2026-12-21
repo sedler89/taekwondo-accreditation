@@ -33,6 +33,19 @@ type AthleteItem = {
   photo_path: string | null;
 };
 
+function ZoomablePhoto({ src, className, alt }: { src: string; className: string; alt: string }) {
+  const [zoomed, setZoomed] = React.useState(false);
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={`${className}${zoomed ? " photo-zoomed" : ""}`}
+      onClick={() => setZoomed(!zoomed)}
+      style={{ cursor: "pointer" }}
+    />
+  );
+}
+
 export default function PublicCoachProfile() {
   const { coachId } = useParams<{ coachId: string }>();
   const { user, logout } = useAuth();
@@ -152,195 +165,108 @@ export default function PublicCoachProfile() {
     }
   }
 
-  if (loading) return <div style={{ padding: "2rem", color: "#F8FAFC" }}>Загружаем...</div>;
-  if (error || !coach) return <div style={{ padding: "2rem", color: "#F87171" }}>{error || "Тренер не найден"}</div>;
+  if (loading) return <div className="coach-loading">Загружаем...</div>;
+  if (error || !coach) return <div className="coach-error">{error || "Тренер не найден"}</div>;
 
   return (
     <main className="shell">
       <TopBar
-        title="Профиль тренера"
-        subtitle="Просмотр контактной информации"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section style={{ padding: "2rem" }}>
+      <section className="coach-profile-section">
         {/* Кнопка редактирования для админа */}
         {isAdmin && (
-          <div style={{
-            display: "flex",
-            gap: "1rem",
-            justifyContent: "center",
-            marginBottom: "1.5rem",
-            maxWidth: "600px",
-            margin: "0 auto 1.5rem",
-          }}>
-            <button
-              onClick={handleEdit}
-              style={{
-                padding: "0.75rem 1.5rem",
-                background: "#38BDF8",
-                color: "#0F172A",
-                border: "none",
-                borderRadius: "8px",
-                cursor: "pointer",
-                fontWeight: 600,
-                fontSize: "0.875rem",
-              }}
-            >
+          <div className="coach-edit-row">
+            <button onClick={handleEdit} className="coach-edit-btn">
               Редактировать
             </button>
           </div>
         )}
 
-        {error && (
-          <div style={{
-            maxWidth: "600px",
-            margin: "0 auto 1rem",
-            padding: "1rem",
-            background: "#7F1D1D",
-            color: "#FEE2E2",
-            borderRadius: "8px",
-            textAlign: "center",
-          }}>
-            {error}
-          </div>
-        )}
+        {error && <div className="coach-error-banner">{error}</div>}
 
-        <div style={{
-          position: "relative",
-          background: "#1E293B",
-          border: "3px solid #DC2626",
-          borderRadius: "12px",
-          padding: "2rem",
-          maxWidth: "600px",
-          margin: "0 auto",
-          boxShadow: "0 0 30px rgba(220, 38, 38, 0.3)",
-        }}>
-          <p style={{
-            position: "absolute",
-            top: "1rem",
-            right: "1rem",
-            fontSize: "0.75rem",
-            color: "#FCA5A5",
-            fontFamily: "monospace"
-          }}>
-            ID: {coach.id}
-          </p>
+        <div className="coach-profile-card">
+          <p className="coach-profile-id">ID: {coach.id}</p>
           {coach.photo_path ? (
-            <img
+            <ZoomablePhoto
               src={photoUrl(coach.photo_path)}
               alt={`${coach.first_name} ${coach.last_name}`}
-              style={{
-                width: "120px",
-                height: "120px",
-                borderRadius: "50%",
-                objectFit: "cover",
-                margin: "0 auto 1.5rem",
-                border: "4px solid #EF4444",
-                display: "block",
-              }}
+              className="coach-profile-photo"
             />
           ) : (
-            <div style={{
-              width: "120px",
-              height: "120px",
-              borderRadius: "50%",
-              background: "#DC2626",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "3rem",
-              fontWeight: 700,
-              color: "#FEF2F2",
-              margin: "0 auto 1.5rem",
-              border: "4px solid #EF4444",
-            }}>
+            <div className="coach-profile-avatar">
               {coach.first_name.charAt(0)}
             </div>
           )}
 
-          <h1 style={{ color: "#FEE2E2", textAlign: "center", marginBottom: "0.5rem" }}>
+          <h1 className="coach-profile-name">
             {coach.last_name} {coach.first_name} {coach.middle_name || ""}
           </h1>
-          <p style={{ color: "#FECACA", textAlign: "center", marginBottom: "2rem" }}>
+          <p className="coach-profile-subtitle">
             Тренер · Taekwondo WT
           </p>
 
-          <div style={{ background: "#B91C1C", borderRadius: "8px", padding: "1.5rem" }}>
+          <div className="coach-data-box">
             {coach.club_name && (
-              <div style={{ marginBottom: "1rem" }}>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>Клуб</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1.1rem" }}>
-                  {coach.club_name}
-                </strong>
+              <div className="coach-data-item">
+                <small className="coach-data-label">Клуб</small>
+                <strong className="coach-data-value">{coach.club_name}</strong>
               </div>
             )}
 
             {coach.birth_date && (
-              <div style={{ marginBottom: "1rem" }}>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>Дата рождения</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1.1rem" }}>
+              <div className="coach-data-item">
+                <small className="coach-data-label">Дата рождения</small>
+                <strong className="coach-data-value">
                   {new Date(coach.birth_date).toLocaleDateString("ru-RU")}
                 </strong>
               </div>
             )}
 
             {coach.gender && (
-              <div style={{ marginBottom: "1rem" }}>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>Пол</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1.1rem" }}>
+              <div className="coach-data-item">
+                <small className="coach-data-label">Пол</small>
+                <strong className="coach-data-value">
                   {coach.gender === "male" ? "Мужской" : "Женский"}
                 </strong>
               </div>
             )}
 
             {coach.belt && (
-              <div style={{ marginBottom: "1rem" }}>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>Пояс</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1.1rem" }}>
-                  {coach.belt}
-                </strong>
+              <div className="coach-data-item">
+                <small className="coach-data-label">Пояс</small>
+                <strong className="coach-data-value">{coach.belt}</strong>
               </div>
             )}
 
             {coach.sport_rank && (
-              <div style={{ marginBottom: "1rem" }}>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>Спортивный разряд</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1.1rem" }}>
-                  {coach.sport_rank}
-                </strong>
+              <div className="coach-data-item">
+                <small className="coach-data-label">Спортивный разряд</small>
+                <strong className="coach-data-value">{coach.sport_rank}</strong>
               </div>
             )}
 
             {coach.description && (
-              <div>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>О себе</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1rem", whiteSpace: "pre-wrap", wordBreak: "break-word", display: "block", fontWeight: 400, lineHeight: "1.6" }}>
+              <div className="coach-data-item">
+                <small className="coach-data-label">О себе</small>
+                <strong className="coach-data-value coach-data-desc">
                   {coach.description}
                 </strong>
               </div>
             )}
 
             {/* Счётчик спортсменов */}
-            <div style={{ marginTop: coach.description ? "1rem" : "0", paddingTop: coach.description ? "1rem" : "0", borderTop: coach.description ? "1px solid #DC2626" : "none", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div className="coach-athletes-counter" style={{ marginTop: coach.description ? "1rem" : "0", paddingTop: coach.description ? "1rem" : "0", borderTop: coach.description ? "1px solid var(--color-danger-light, #F87171)" : "none" }}>
               <div>
-                <small style={{ color: "#FECACA", display: "block", marginBottom: "0.25rem" }}>Спортсменов</small>
-                <strong style={{ color: "#FEF2F2", fontSize: "1.5rem" }}>{athletes.length}</strong>
+                <small className="coach-data-label">Спортсменов</small>
+                <strong className="coach-athletes-count">{athletes.length}</strong>
               </div>
               {athletes.length > 0 && (
                 <button
                   onClick={() => setShowAthletes(true)}
-                  style={{
-                    padding: "0.6rem 1.2rem",
-                    background: "#DC2626",
-                    color: "#FEF2F2",
-                    border: "1px solid #EF4444",
-                    borderRadius: "8px",
-                    cursor: "pointer",
-                    fontSize: "0.875rem",
-                    fontWeight: 600,
-                  }}
+                  className="coach-show-athletes-btn"
                 >
                   Показать список
                 </button>
@@ -353,46 +279,46 @@ export default function PublicCoachProfile() {
       {/* Модальное окно со списком спортсменов */}
       {showAthletes && (
         <div
-          style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "2rem" }}
+          className="athletes-modal-overlay"
           onClick={() => setShowAthletes(false)}
         >
           <div
-            style={{ background: "#0F172A", border: "1px solid #334155", borderRadius: "12px", width: "100%", maxWidth: "600px", maxHeight: "80vh", overflow: "hidden", display: "flex", flexDirection: "column" }}
+            className="athletes-modal"
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ padding: "1.5rem", borderBottom: "1px solid #334155", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0, color: "#F8FAFC", fontSize: "1.25rem" }}>
+            <div className="athletes-modal-header">
+              <h2 className="athletes-modal-title">
                 Спортсмены ({athletes.length})
               </h2>
-              <button onClick={() => setShowAthletes(false)} style={{ background: "transparent", border: "none", color: "#94A3B8", fontSize: "1.5rem", cursor: "pointer", padding: "0.25rem 0.5rem" }}>
-                ✕
+              <button onClick={() => setShowAthletes(false)} className="athletes-modal-close">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
               </button>
             </div>
-            <div style={{ padding: "1rem", overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <div className="athletes-modal-list">
               {athletes.map((athlete) => (
                 <div
                   key={athlete.id}
                   onClick={() => { setShowAthletes(false); navigate(`/profile/athlete/${athlete.id}`); }}
-                  style={{ display: "flex", alignItems: "center", gap: "1rem", padding: "0.75rem 1rem", background: "#1E293B", border: "1px solid #334155", borderRadius: "8px", cursor: "pointer", transition: "border-color 0.2s" }}
-                  onMouseEnter={(e) => e.currentTarget.style.borderColor = "#059669"}
-                  onMouseLeave={(e) => e.currentTarget.style.borderColor = "#334155"}
+                  className="athlete-modal-item"
                 >
                   {athlete.photo_path ? (
-                    <img src={photoUrl(athlete.photo_path)} alt="" style={{ width: "48px", height: "48px", borderRadius: "50%", objectFit: "cover", border: "2px solid #059669" }} />
+                    <img src={photoUrl(athlete.photo_path)} alt="" className="athlete-modal-photo" />
                   ) : (
-                    <div style={{ width: "48px", height: "48px", borderRadius: "50%", background: "#059669", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.25rem", fontWeight: 700, color: "#F8FAFC", flexShrink: 0 }}>
+                    <div className="athlete-modal-avatar">
                       {(athlete.first_name || "?").charAt(0)}
                     </div>
                   )}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ color: "#F8FAFC", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  <div className="athlete-modal-info">
+                    <div className="athlete-modal-name">
                       {athlete.last_name} {athlete.first_name} {athlete.middle_name || ""}
                     </div>
-                    <div style={{ color: "#94A3B8", fontSize: "0.85rem" }}>
+                    <div className="athlete-modal-meta">
                       {athlete.belt || "—"} · {athlete.sport_rank || "Без разряда"}
                     </div>
                   </div>
-                  <span style={{ color: "#94A3B8" }}>›</span>
+                  <span className="athlete-modal-arrow">›</span>
                 </div>
               ))}
             </div>
@@ -402,68 +328,25 @@ export default function PublicCoachProfile() {
 
       {/* Модальное окно подтверждения удаления */}
       {showDeleteConfirm && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: "rgba(0,0,0,0.8)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-          }}
-          onClick={() => setShowDeleteConfirm(false)}
-        >
-          <div
-            style={{
-              background: "#1E293B",
-              borderRadius: "8px",
-              padding: "1.5rem",
-              maxWidth: "400px",
-              width: "90%",
-              boxShadow: "0 4px 20px rgba(0,0,0,0.5)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 style={{ marginBottom: "1rem", color: "#F8FAFC" }}>Удалить тренера?</h3>
-            <p style={{ marginBottom: "1.5rem", color: "#CBD5E1", fontSize: "0.95rem" }}>
+        <div className="modal-overlay" onClick={() => setShowDeleteConfirm(false)}>
+          <div className="athlete-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginBottom: "1rem" }}>Удалить тренера?</h3>
+            <p style={{ marginBottom: "1.5rem", color: "var(--color-text-secondary)", fontSize: "0.95rem" }}>
               Это действие нельзя отменить. Все данные тренера будут удалены безвозвратно.
             </p>
-            <div style={{ display: "flex", gap: "0.75rem" }}>
+            <div className="form-actions">
               <button
                 onClick={() => setShowDeleteConfirm(false)}
-                style={{
-                  flex: 1,
-                  padding: "0.65rem",
-                  background: "#334155",
-                  color: "#F8FAFC",
-                  border: "none",
-                  borderRadius: "4px",
-                  cursor: "pointer",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                }}
+                className="secondary-button"
+                style={{ flex: 1 }}
               >
                 Отмена
               </button>
               <button
                 onClick={handleDelete}
                 disabled={deleting}
-                style={{
-                  flex: 1,
-                  padding: "0.65rem",
-                  background: "#DC2626",
-                  color: "#F8FAFC",
-                  border: "none",
-                  borderRadius: "4px",
-                  cursor: deleting ? "not-allowed" : "pointer",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                  opacity: deleting ? 0.6 : 1,
-                }}
+                className="delete-button"
+                style={{ flex: 1, opacity: deleting ? 0.6 : 1 }}
               >
                 {deleting ? "Удаляем..." : "Удалить"}
               </button>

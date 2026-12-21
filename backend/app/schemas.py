@@ -115,7 +115,7 @@ class UserResponse(BaseModel):
 
 class UserWithPassword(UserResponse):
     """Для админа и тренера - включает открытый пароль"""
-    plain_password: str
+    plain_password: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -292,6 +292,19 @@ class AccreditationResponse(BaseModel):
     issued_at: datetime
 
 
+class AccreditationEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    accreditation_id: int
+    action_type: str
+    action_date: date
+    valid_from: date
+    valid_until: date | None
+    document_number: str | None
+    comment: str | None
+    created_at: datetime
+
+
 # Журнал действий
 class AuditLogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -316,3 +329,4 @@ class NotificationResponse(BaseModel):
     link: str | None
     is_read: bool
     created_at: datetime
+    read_at: datetime | None

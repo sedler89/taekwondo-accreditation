@@ -41,21 +41,16 @@ export default function ForgotPassword() {
 
         if (!response.ok) {
           let errorMessage = 'Не удалось отправить заявку';
-          console.log('Response status:', response.status);
           try {
             const data = await response.json();
-            console.log('Response data:', data);
             errorMessage = data.detail || errorMessage;
-          } catch (parseError) {
-            console.log('Failed to parse JSON:', parseError);
-            // Если не удалось распарсить JSON
+          } catch {
             if (response.status === 404) {
               errorMessage = 'Пользователь не найден';
             } else if (response.status === 400) {
               errorMessage = 'Некорректные данные';
             }
           }
-          console.log('Final error message:', errorMessage);
           setError(errorMessage);
           setLoading(false);
           return;
@@ -66,7 +61,6 @@ export default function ForgotPassword() {
           navigate('/login');
         }, 2000);
       } catch (err) {
-        // Это сетевая ошибка (сервер недоступен)
         setError('Ошибка соединения с сервером');
       } finally {
         setLoading(false);
@@ -103,21 +97,16 @@ export default function ForgotPassword() {
 
         if (!response.ok) {
           let errorMessage = 'Не удалось отправить заявку';
-          console.log('Response status:', response.status);
           try {
             const data = await response.json();
-            console.log('Response data:', data);
             errorMessage = data.detail || errorMessage;
-          } catch (parseError) {
-            console.log('Failed to parse JSON:', parseError);
-            // Если не удалось распарсить JSON
+          } catch {
             if (response.status === 404) {
               errorMessage = 'Пользователь не найден';
             } else if (response.status === 400) {
               errorMessage = 'Некорректные данные';
             }
           }
-          console.log('Final error message:', errorMessage);
           setError(errorMessage);
           setLoading(false);
           return;

@@ -2,7 +2,7 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
-import { apiGet, apiSend } from "../api";
+import { apiGet, apiSend, filterOldRecords } from "../api";
 import Paginated from "./Paginated";
 import TopBar from "./TopBar";
 import ConfirmDialog from "./ConfirmDialog";
@@ -16,6 +16,7 @@ type Notification = {
   link: string | null;
   is_read: boolean;
   created_at: string;
+  read_at: string | null;
 };
 
 export default function Notifications() {
@@ -37,7 +38,11 @@ export default function Notifications() {
     setError("");
     try {
       const data = await apiGet<Notification[]>("/api/v1/notifications");
-      setNotifications(data);
+      // Автоматически удаляем только прочитанные уведомления старше месяца с момента прочтения
+      const readNotifs = data.filter(n => n.is_read);
+      const filtered = filterOldRecords(readNotifs, "read_at");
+      const unreadNotifs = data.filter(n => !n.is_read);
+      setNotifications([...unreadNotifs, ...filtered]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить уведомления.");
     } finally {
@@ -88,10 +93,7 @@ export default function Notifications() {
   async function markReadAll() {
     setError("");
     try {
-      const unreadNotifications = notifications.filter((n) => !n.is_read);
-      for (const notification of unreadNotifications) {
-        await apiSend(`/api/v1/notifications/${notification.id}/read`, "PUT", null);
-      }
+      await apiSend("/api/v1/notifications/bulk/read", "PUT", {});
       await load();
       await refreshNotifications();
     } catch (err) {
@@ -102,9 +104,7 @@ export default function Notifications() {
   async function deleteAll() {
     setError("");
     try {
-      for (const notification of notifications) {
-        await apiSend(`/api/v1/notifications/${notification.id}`, "DELETE", null);
-      }
+      await apiSend("/api/v1/notifications/bulk", "DELETE", {});
       await load();
       await refreshNotifications();
     } catch (err) {
@@ -117,17 +117,11 @@ export default function Notifications() {
   return (
     <main className="shell">
       <TopBar
-        title="Уведомления"
-        subtitle={`${unreadCount} непрочитанных`}
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">УВЕДОМЛЕНИЯ</p>
-        <h1>Центр уведомлений</h1>
-        <p>Все уведомления о событиях в системе.</p>
-      </section>
+      <div className="welcome"><h1>Уведомления</h1></div>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}
@@ -140,20 +134,18 @@ export default function Notifications() {
           </div>
 
           {notifications.length > 0 && (
-            <div style={{ marginBottom: "1.5rem", display: "flex", gap: "0.5rem" }}>
+            <div className="notifications-actions">
               {unreadCount > 0 ? (
                 <button
-                  className="add-button"
+                  className="add-button notifications-action-btn"
                   onClick={markReadAll}
-                  style={{ fontSize: "0.875rem", padding: "0.5rem 1rem" }}
                 >
                   Прочитать все ({unreadCount})
                 </button>
               ) : (
                 <button
-                  className="delete-button"
+                  className="delete-button notifications-action-btn"
                   onClick={deleteAll}
-                  style={{ fontSize: "0.875rem", padding: "0.5rem 1rem" }}
                 >
                   Удалить все
                 </button>
@@ -168,52 +160,40 @@ export default function Notifications() {
             emptyMessage="Уведомлений нет"
             renderItem={(notification) => (
               <div
-                className="competition-card"
+                className="competition-card notification-card"
                 style={{
                   opacity: notification.is_read ? 0.7 : 1,
-                  borderLeft: notification.is_read ? "none" : "4px solid #38BDF8",
                 }}
               >
                 <div className="competition-card-content">
-                  <strong style={{ display: "block", marginBottom: "0.5rem" }}>{notification.title}</strong>
-                  {notification.message && <p style={{ margin: "0.5rem 0", color: "#CBD5E1" }}>{notification.message}</p>}
-                  <div style={{ display: "flex", gap: "1rem", marginTop: "0.75rem" }}>
+                  <strong className="notification-title">{notification.title}</strong>
+                  {notification.message && <p className="notification-message">{notification.message}</p>}
+                  <div className="notification-actions">
                     {notification.link && (
                       <button
                         onClick={() => handleNavigate(notification)}
-                        style={{
-                          background: "#38BDF8",
-                          color: "#0F172A",
-                          border: "none",
-                          borderRadius: "4px",
-                          padding: "0.4rem 0.8rem",
-                          cursor: "pointer",
-                          fontSize: "0.875rem",
-                          fontWeight: 600,
-                        }}
+                        className="notification-link-btn"
                       >
                         Перейти →
                       </button>
                     )}
                   </div>
-                  <small style={{ color: "#64748B", marginTop: "0.75rem", display: "block" }}>
+                  <small className="notification-date">
                     {new Date(notification.created_at).toLocaleString("ru-RU")}
                   </small>
                 </div>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
+                <div className="notification-btn-group">
                   {!notification.is_read && (
                     <button
-                      className="add-button"
+                      className="add-button notification-btn"
                       onClick={() => markRead(notification.id)}
-                      style={{ fontSize: "0.75rem", padding: "0.4rem 0.8rem" }}
                     >
                       Прочитано
                     </button>
                   )}
                   <button
-                    className="delete-button"
+                    className="delete-button notification-btn"
                     onClick={() => openDeleteDialog(notification.id)}
-                    style={{ fontSize: "0.75rem", padding: "0.4rem 0.8rem" }}
                   >
                     Удалить
                   </button>

@@ -54,17 +54,11 @@ export default function AuditLogs() {
   return (
     <main className="shell">
       <TopBar
-        title="Журнал действий"
-        subtitle="История операций в системе"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">АУДИТ</p>
-        <h1>Журнал действий</h1>
-        <p>История всех операций пользователей системы.</p>
-      </section>
+      <h1>Журнал действий</h1>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}
@@ -84,10 +78,11 @@ export default function AuditLogs() {
                   setOffset(Math.max(0, offset - limit));
                 }}
                 disabled={offset === 0}
+                style={{ opacity: offset === 0 ? 0.5 : 1 }}
               >
                 ← Назад
               </button>
-              <span style={{ fontSize: "0.875rem", color: "#94A3B8" }}>
+              <span style={{ fontSize: "0.875rem", color: "var(--color-text-tertiary)" }}>
                 Показано {offset + 1}–{offset + logs.length}
               </span>
               <button
@@ -96,6 +91,7 @@ export default function AuditLogs() {
                   setOffset(offset + limit);
                 }}
                 disabled={logs.length < limit}
+                style={{ opacity: logs.length < limit ? 0.5 : 1 }}
               >
                 Вперёд →
               </button>
@@ -116,8 +112,8 @@ export default function AuditLogs() {
                     {log.entity_type && `${log.entity_type} #${log.entity_id}`}
                     {log.user_id && ` · Пользователь ID: ${log.user_id}`}
                   </p>
-                  {log.details && <p style={{ fontFamily: "monospace", fontSize: "0.875rem" }}>{log.details}</p>}
-                  <small>
+                  {log.details && <p className="request-card-message" style={{ fontFamily: "monospace" }}>{log.details}</p>}
+                  <small className="request-card-date">
                     {new Date(log.created_at).toLocaleString("ru-RU")}
                     {log.ip_address && ` · IP: ${log.ip_address}`}
                   </small>

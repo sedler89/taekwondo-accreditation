@@ -94,11 +94,13 @@ export default function AdminUsers() {
   return (
     <main className="shell">
       <TopBar
-        title="Все учетные записи"
-        subtitle="Управление пользователями"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
+
+      <div className="welcome">
+        <h1>Все учетные записи</h1>
+      </div>
 
       <section className="athletes-section">
         <div className="section-heading">
@@ -109,69 +111,36 @@ export default function AdminUsers() {
         <div style={{ marginBottom: "1.5rem" }}>
           <input
             type="text"
+            className="members-search"
             placeholder="Поиск по ФИО или логину..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "0.75rem",
-              borderRadius: "6px",
-              border: "1px solid #334155",
-              background: "#0F172A",
-              color: "#F8FAFC",
-              fontSize: "0.95rem",
-            }}
           />
         </div>
 
         {loading ? (
-          <p>Загружаем...</p>
+          <p className="club-detail-loading">Загружаем...</p>
         ) : filteredUsers.length === 0 ? (
           <div className="empty-state">
             <strong>Пользователей не найдено</strong>
           </div>
         ) : (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.75rem",
-            }}
-          >
+          <div className="request-card-list">
             {filteredUsers.map((u) => (
-              <div
-                key={u.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "1rem",
-                  background: "#1E293B",
-                  border: "1px solid #334155",
-                  borderRadius: "8px",
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, color: "#F8FAFC" }}>
+              <div className="competition-card request-card" key={u.id}>
+                <div className="request-card-content">
+                  <div className="request-card-title">
                     {u.last_name} {u.first_name} {u.middle_name || ""}
                   </div>
-                  <div style={{ fontSize: "0.875rem", color: "#94A3B8" }}>
+                  <div className="member-username" style={{ fontSize: "0.875rem" }}>
                     @{u.username} · {u.role === "admin" ? "Администратор" : u.role === "coach" ? "Тренер" : "Спортсмен"}
                   </div>
                 </div>
                 <button
                   onClick={() => deleteUser(u.id)}
                   disabled={deleting === u.id}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: "#DC2626",
-                    color: "#F8FAFC",
-                    border: "none",
-                    borderRadius: "4px",
-                    cursor: "pointer",
-                    fontSize: "0.875rem",
-                    opacity: deleting === u.id ? 0.6 : 1,
-                  }}
+                  className="delete-button notification-btn"
+                  style={{ opacity: deleting === u.id ? 0.6 : 1 }}
                 >
                   {deleting === u.id ? "Удаляем..." : "Удалить"}
                 </button>

@@ -23,6 +23,11 @@ THIN = Side(style="thin", color="CBD5E1")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 
 GENDER_LABELS = {"male": "Мужской", "female": "Женский"}
+ACCRED_STATUS_LABELS = {
+    "active": "Активная",
+    "expired": "Истекла",
+    "revoked": "Отозвана",
+}
 
 
 def _autosize(ws, widths: list[int]) -> None:
@@ -48,17 +53,14 @@ def _style_row(ws, row: int, columns: int) -> None:
 
 def build_athletes_export(
     athletes: list[dict],
-    competitions: list[dict],
     title: str = "Аккредитация спортсменов",
 ) -> bytes:
     """
-    Формирует .xlsx-файл.
+    Формирует .xlsx-файл с реестром спортсменов.
 
     athletes — список словарей с полями:
         id, last_name, first_name, middle_name, birth_date, gender,
-        sport_rank, belt, version_number, created_at
-    competitions — список словарей с полями:
-        last_name, first_name, tournament_name, year, placement, weight_category
+        belt, sport_rank, club_name, accred_status, accred_valid_until
     """
     wb = Workbook()
 
@@ -77,12 +79,12 @@ def build_athletes_export(
         "Имя",
         "Отчество",
         "Дата рождения",
-        "Возраст",
         "Пол",
         "Пояс",
-        "Спортивный разряд",
-        "Версия карточки",
-        "Создана",
+        "Разряд",
+        "Клуб",
+        "Статус аккредитации",
+        "Дата истечения",
     ]
     _write_header(ws, headers, row=4)
 
@@ -90,32 +92,35 @@ def build_athletes_export(
         row = 5 + offset
 
         birth = athlete.get("birth_date")
-        age = ""
+        birth_str = ""
         if birth:
             try:
                 born = birth if isinstance(birth, date) else datetime.strptime(str(birth), "%Y-%m-%d").date()
-                today = date.today()
-                age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+                birth_str = born.strftime("%d.%m.%Y")
             except (ValueError, TypeError):
-                age = ""
+                birth_str = ""
 
-        created = athlete.get("created_at")
-        created_str = (
-            created.strftime("%d.%m.%Y") if isinstance(created, datetime) else (created or "")
-        )
+        accred_until = athlete.get("accred_valid_until")
+        accred_until_str = ""
+        if accred_until:
+            try:
+                valid = accred_until if isinstance(accred_until, date) else datetime.strptime(str(accred_until), "%Y-%m-%d").date()
+                accred_until_str = valid.strftime("%d.%m.%Y")
+            except (ValueError, TypeError):
+                accred_until_str = ""
 
         values = [
             athlete.get("id"),
             athlete.get("last_name") or "",
             athlete.get("first_name") or "",
             athlete.get("middle_name") or "",
-            birth.strftime("%d.%m.%Y") if isinstance(birth, date) else (birth or ""),
-            age,
+            birth_str,
             GENDER_LABELS.get(athlete.get("gender") or "", athlete.get("gender") or ""),
             athlete.get("belt") or "",
             athlete.get("sport_rank") or "",
-            athlete.get("version_number") or "",
-            created_str,
+            athlete.get("club_name") or "",
+            ACCRED_STATUS_LABELS.get(athlete.get("accred_status") or "", "Нет"),
+            accred_until_str,
         ]
 
         for index, value in enumerate(values, start=1):
@@ -123,41 +128,8 @@ def build_athletes_export(
 
         _style_row(ws, row, len(headers))
 
-    _autosize(ws, [6, 16, 14, 18, 16, 10, 12, 20, 22, 16, 14])
+    _autosize(ws, [6, 16, 14, 18, 16, 12, 24, 20, 20, 18, 16])
     ws.freeze_panes = "A5"
-
-    # --- Лист «Соревнования» ---
-    if competitions:
-        ws2 = wb.create_sheet("Соревнования")
-
-        ws2.cell(row=1, column=1, value="Результаты выступлений").font = TITLE_FONT
-
-        comp_headers = [
-            "Фамилия",
-            "Имя",
-            "Турнир",
-            "Год",
-            "Место",
-            "Весовая категория",
-        ]
-        _write_header(ws2, comp_headers, row=3)
-
-        for offset, comp in enumerate(competitions):
-            row = 4 + offset
-            values = [
-                comp.get("last_name") or "",
-                comp.get("first_name") or "",
-                comp.get("tournament_name") or "",
-                comp.get("year") or "",
-                comp.get("placement") or "",
-                comp.get("weight_category") or "",
-            ]
-            for index, value in enumerate(values, start=1):
-                ws2.cell(row=row, column=index, value=value)
-            _style_row(ws2, row, len(comp_headers))
-
-        _autosize(ws2, [16, 14, 34, 8, 12, 20])
-        ws2.freeze_panes = "A4"
 
     buffer = io.BytesIO()
     wb.save(buffer)

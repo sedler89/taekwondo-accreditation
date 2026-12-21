@@ -9,7 +9,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "./contexts/AuthContext";
 import { useNotifications } from "./contexts/NotificationContext";
 import { useToast } from "./contexts/ToastContext";
-import { getBaseUrl, fileUrl as photoUrl, authHeaders, removeFromAllSearchHistories } from "./api";
+import { getBaseUrl, fileUrl as photoUrl, authHeaders } from "./api";
 
 type Athlete = {
   id: number;
@@ -520,8 +520,6 @@ const [competitionForm, setCompetitionForm] = React.useState({
         ? `${getBaseUrl()}/api/v1/athletes/${editingId}`
         : `${getBaseUrl()}/api/v1/athletes`;
 
-      console.log("Отправка данных:", { editingId, url, formData: Object.fromEntries(data.entries()) });
-
       const headers = authHeaders();
 
       const response = await fetch(url, {
@@ -541,10 +539,7 @@ const [competitionForm, setCompetitionForm] = React.useState({
       setPhoto(null);
       setPhotoPreview("");
 
-      // Удаляем из истории поиска всех пользователей если редактировали
-      if (editingId) {
-        removeFromAllSearchHistories(editingId, "athlete");
-      }
+      // история поиска не очищается при редактировании
 
       const listResponse = await fetch(`${getBaseUrl()}/api/v1/athletes`, { headers: authHeaders() });
       if (listResponse.ok) {
@@ -639,7 +634,6 @@ const [competitionForm, setCompetitionForm] = React.useState({
       const listResponse = await fetch(`${getBaseUrl()}/api/v1/athletes`, { headers });
       if (listResponse.ok) {
         const athletesList = await listResponse.json();
-        console.log("Загружено спортсменов:", athletesList.length, athletesList.map((a: any) => ({ id: a.id, name: `${a.last_name} ${a.first_name}`, is_archived: a.is_archived })));
         setAthletes(athletesList);
       }
     } catch (err) {
@@ -747,8 +741,6 @@ async function deleteCompetition(id: number) {
     <main className="shell">
       {isAdmin ? (
         <TopBar
-          title="Аккредитация спортсменов"
-          subtitle="Taekwondo · World Taekwondo"
           showBackButton={false}
           pendingModeration={pendingModeration}
           pendingPasswordReset={pendingPasswordReset}
@@ -757,32 +749,22 @@ async function deleteCompetition(id: number) {
         />
       ) : isCoach ? (
         <TopBar
-          title="Панель тренера"
-          subtitle="Управление спортсменами"
           showBackButton={false}
           unreadNotifications={unreadNotifications}
         />
       ) : (
         <TopBar
-          title="Аккредитация спортсменов"
-          subtitle="Taekwondo · World Taekwondo"
           showBackButton={false}
           unreadNotifications={unreadNotifications}
         />
       )}
 
-      {isCoach && (
-        <section className="welcome">
-          <h1>Единая база спортсменов</h1>
-          <p>Панель тренера</p>
-        </section>
-      )}
 
       {error && <div className="global-error">{error}</div>}
 
       {selected ? (
         <section className="athletes-section">
-          <button
+                    <button
             className="back-button"
             onClick={() => {
               setSelected(null);
@@ -808,14 +790,6 @@ async function deleteCompetition(id: number) {
                 >
                   Архивировать
                 </button>
-                {isAdmin && (
-                  <button
-                    className="delete-button"
-                    onClick={() => setDeleteConfirm(true)}
-                  >
-                    Удалить
-                  </button>
-                )}
               </div>
             )}
 
@@ -885,44 +859,96 @@ async function deleteCompetition(id: number) {
                   )}
 
                   {!versionsLoading &&
-                    versions.map((version) => (
-                      <div className="competition-card" key={version.id}>
-                        <div className="competition-card-content">
-                          <strong>Версия {version.version_number}</strong>
-                          <span>
-                            {version.belt}
-                            {version.sport_rank ? ` · ${version.sport_rank}` : ""}
-                          </span>
-                          <small>
-                            {new Date(version.created_at).toLocaleString("ru-RU")}
-                            {version.moderated_at &&
-                              ` · рассмотрено ${new Date(version.moderated_at).toLocaleString("ru-RU")}`}
-                          </small>
-                          {version.moderation_comment && (
-                            <p>Комментарий: {version.moderation_comment}</p>
-                          )}
-                        </div>
+                    versions.map((version, idx) => {
+                      // Ищем предыдущую версию для сравнения
+                      const prevVersion = versions[idx + 1]; // версии отсортированы от новых к старым
+                      const changes: string[] = [];
 
-                        <span
-                          style={{
-                            color:
-                              version.status === "approved"
-                                ? "#4ADE80"
-                                : version.status === "rejected"
-                                  ? "#F87171"
-                                  : "#F59E0B",
-                            fontWeight: 600,
-                            whiteSpace: "nowrap",
-                          }}
+                      if (prevVersion) {
+                        // Сравниваем пояса
+                        if (version.belt !== prevVersion.belt) {
+                          changes.push(`${prevVersion.belt} → ${version.belt}`);
+                        }
+                        // Сравниваем разряды
+                        if (version.sport_rank !== prevVersion.sport_rank) {
+                          const oldRank = prevVersion.sport_rank || "—";
+                          const newRank = version.sport_rank || "—";
+                          changes.push(`${oldRank} → ${newRank}`);
+                        }
+                        // Сравниваем ФИО — каждое поле отдельно
+                        const fioChanges: string[] = [];
+                        if (version.last_name !== prevVersion.last_name) {
+                          fioChanges.push(`фамилия: ${prevVersion.last_name} → ${version.last_name}`);
+                        }
+                        if (version.first_name !== prevVersion.first_name) {
+                          fioChanges.push(`имя: ${prevVersion.first_name} → ${version.first_name}`);
+                        }
+                        if (version.middle_name !== prevVersion.middle_name) {
+                          const oldMiddle = prevVersion.middle_name || "—";
+                          const newMiddle = version.middle_name || "—";
+                          fioChanges.push(`отчество: ${oldMiddle} → ${newMiddle}`);
+                        }
+                        if (fioChanges.length > 0) {
+                          changes.push("Обновление ФИО");
+                          changes.push(...fioChanges);
+                        }
+                        // Сравниваем дату рождения
+                        if (version.birth_date !== prevVersion.birth_date) {
+                          changes.push("Изменена дата рождения");
+                        }
+                        // Сравниваем пол
+                        if (version.gender !== prevVersion.gender) {
+                          changes.push("Изменён пол");
+                        }
+                        // Проверяем фото
+                        if (version.photo_path !== prevVersion.photo_path) {
+                          changes.push("Обновление аватара профиля");
+                        }
+                      } else {
+                        // Первая версия — просто показываем что создана
+                        changes.push("Создание карточки");
+                      }
+
+                      return (
+                        <div
+                          className="competition-card"
+                          key={version.id}
+                          onClick={() => navigate(`/moderation/${version.id}/view`)}
+                          style={{ cursor: "pointer" }}
                         >
-                          {version.status === "approved"
-                            ? "Утверждена"
-                            : version.status === "rejected"
-                              ? "Отклонена"
-                              : "На модерации"}
-                        </span>
-                      </div>
-                    ))}
+                          <div className="competition-card-content">
+                            <strong>Версия {version.version_number}</strong>
+                            {changes.length > 0 ? (
+                              <div style={{ fontSize: "0.9rem", color: "#64748B", marginTop: "0", display: "flex", flexDirection: "column", gap: "2px" }}>
+                                {changes.map((change, idx) => (
+                                  <span key={idx}>{change}</span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: "0.9rem", color: "#64748B", marginTop: "0", display: "block" }}>
+                                {version.belt}{version.sport_rank ? ` · ${version.sport_rank}` : ""}
+                              </span>
+                            )}
+                            <small style={{ marginBottom: "4px" }}>
+                              Заявка подана {new Date(version.created_at).toLocaleString("ru-RU")}
+                              {version.moderated_at &&
+                                ` · рассмотрено ${new Date(version.moderated_at).toLocaleString("ru-RU")}`}
+                            </small>
+                            {version.moderation_comment && (
+                              <p>Комментарий: {version.moderation_comment}</p>
+                            )}
+                          </div>
+
+                          <span className={`status-badge ${version.status === "approved" ? "status-approved" : version.status === "rejected" ? "status-rejected" : "status-pending"}`} style={{ whiteSpace: "nowrap" }}>
+                            {version.status === "approved"
+                              ? "Утверждена"
+                              : version.status === "rejected"
+                                ? "Отклонена"
+                                : "На модерации"}
+                          </span>
+                        </div>
+                      );
+                    })}
                 </>
               )}
             </div>
@@ -965,18 +991,14 @@ async function deleteCompetition(id: number) {
           <div className="competition-card-content">
             <strong style={{ display: "block", marginBottom: "0.5rem" }}>{item.tournament_name}</strong>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.5rem" }}>
-              <span style={{ background: "#e8f1e9", border: "1px solid #b6d4b8", borderRadius: "4px", padding: "0.2rem 0.5rem", color: "#2d6a35", fontSize: "0.8rem" }}>
-                📅 {item.year} год
-              </span>
+              <span className="competition-tag-year">{item.year} год</span>
               {item.placement && (
-                <span style={{ background: "#fef9c3", border: "1px solid #fde047", borderRadius: "4px", padding: "0.2rem 0.5rem", color: "#854d0e", fontSize: "0.8rem", fontWeight: 700 }}>
-                  🏆 {item.placement} место
+                <span className="competition-tag-placement">
+                  {item.placement} место
                 </span>
               )}
               {item.weight_category && (
-                <span style={{ background: "#e8f1e9", border: "1px solid #b6d4b8", borderRadius: "4px", padding: "0.2rem 0.5rem", color: "#2d6a35", fontSize: "0.8rem" }}>
-                  ⚖️ {item.weight_category} кг
-                </span>
+                <span className="competition-tag-weight">{item.weight_category} кг</span>
               )}
             </div>
           </div>
@@ -1001,7 +1023,7 @@ async function deleteCompetition(id: number) {
           </div>
 
           {competitionDeleteId === item.id && (
-            <div className="competition-delete-confirm">
+            <div className="competition-delete-confirm" style={{ marginTop: "8px" }}>
               <span>Удалить эту запись?</span>
               <button
                 className="secondary-button"
@@ -1028,57 +1050,18 @@ async function deleteCompetition(id: number) {
       ) : isAdmin ? (
         // Дашборд администратора
         <section className="athletes-section">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p>
-              <h2>Административные функции</h2>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridAutoRows: '1fr', gap: '1rem' }}>
+          <div className="admin-dashboard-grid">
             {/* Модерация */}
             <Link
               to="/moderation"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#0369A1';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📋</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Модерация</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Карточки на проверке
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5.586a1 1 0 0 1 .707.293l5.414 5.414a1 1 0 0 1 .293.707V19a2 2 0 0 1-2 2z" />
+              </svg>
+              <span className="admin-dashboard-card-title">Модерация</span>
               {pendingModeration > 0 && (
-                <span style={{
-                  marginTop: '0.75rem',
-                  padding: '0.25rem 0.75rem',
-                  background: '#0369A1',
-                  color: '#F8FAFC',
-                  borderRadius: '12px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  alignSelf: 'flex-start',
-                }}>
+                <span className="admin-dashboard-card-badge admin-badge-moderation">
                   {pendingModeration} заявок
                 </span>
               )}
@@ -1087,46 +1070,16 @@ async function deleteCompetition(id: number) {
             {/* Восстановление паролей */}
             <Link
               to="/password-reset"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#7c3aed';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔑</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Восстановление</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Заявки на сброс пароля
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7 11V6a5 5 0 0 1 10 0v5" />
+                <rect x="5" y="11" width="14" height="8" rx="1.5" ry="1.5" />
+                <circle cx="12" cy="15" r="1" />
+              </svg>
+              <span className="admin-dashboard-card-title">Восстановление</span>
               {pendingPasswordReset > 0 && (
-                <span style={{
-                  marginTop: '0.75rem',
-                  padding: '0.25rem 0.75rem',
-                  background: '#7c3aed',
-                  color: '#F8FAFC',
-                  borderRadius: '12px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  alignSelf: 'flex-start',
-                }}>
+                <span className="admin-dashboard-card-badge admin-badge-password-reset">
                   {pendingPasswordReset} заявок
                 </span>
               )}
@@ -1135,46 +1088,16 @@ async function deleteCompetition(id: number) {
             {/* Архив */}
             <Link
               to="/deletion-requests"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#DC2626';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📦</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Архив</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Архивированные спортсмены
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 6h-2l-2 2H6l-2-2H3a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1Z" />
+                <path d="M3 10h18" />
+                <path d="M9 14h6" />
+              </svg>
+              <span className="admin-dashboard-card-title">Архив</span>
               {pendingDeletionRequests > 0 && (
-                <span style={{
-                  marginTop: '0.75rem',
-                  padding: '0.25rem 0.75rem',
-                  background: '#DC2626',
-                  color: '#F8FAFC',
-                  borderRadius: '12px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  alignSelf: 'flex-start',
-                }}>
+                <span className="admin-dashboard-card-badge admin-badge-archived">
                   {pendingDeletionRequests} заявок
                 </span>
               )}
@@ -1183,151 +1106,41 @@ async function deleteCompetition(id: number) {
             {/* Клубы */}
             <Link
               to="/clubs"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#38BDF8';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🥋</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Клубы</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Управление клубами
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+              </svg>
+              <span className="admin-dashboard-card-title">Клубы</span>
               {pendingCoachRequests > 0 && (
-                <span style={{
-                  marginTop: '0.75rem',
-                  padding: '0.25rem 0.75rem',
-                  background: '#38BDF8',
-                  color: '#0F172A',
-                  borderRadius: '12px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  alignSelf: 'flex-start',
-                }}>
+                <span className="admin-dashboard-card-badge admin-badge-clubs">
                   {pendingCoachRequests} заявок
                 </span>
               )}
             </Link>
 
-            {/* Учётные записи */}
-            <Link
-              to="/accounts"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#38BDF8';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
-            >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>👥</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Учётные записи</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Пользователи системы
-              </p>
-            </Link>
-
             {/* Аккредитации */}
             <Link
               to="/accreditation"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#4ADE80';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🎖️</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Аккредитации</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Выдача аккредитаций
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+              </svg>
+              <span className="admin-dashboard-card-title">Аккредитации</span>
             </Link>
 
             {/* Создать аккаунт */}
             <div
               onClick={openCreateForm}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#4ADE80';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>➕</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Создать аккаунт</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Новый пользователь
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M8 12h8" />
+                <path d="M12 8v8" />
+              </svg>
+              <span className="admin-dashboard-card-title">Создать аккаунт</span>
             </div>
 
             {/* Экспорт в Excel */}
@@ -1351,118 +1164,45 @@ async function deleteCompetition(id: number) {
                     window.URL.revokeObjectURL(url);
                   });
               }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#0369A1';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📊</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Экспорт в Excel</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Выгрузить данные
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <path d="M12 18v-6" />
+                <path d="M8 18h8" />
+              </svg>
+              <span className="admin-dashboard-card-title">Экспорт в Excel</span>
             </a>
 
             {/* Настройки */}
             <Link
               to="/settings"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#94A3B8';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="admin-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>⚙️</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Настройки</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Профиль и выход
-              </p>
+              <svg className="admin-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.1a2 2 0 0 1-1-1.72v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span className="admin-dashboard-card-title">Настройки</span>
             </Link>
           </div>
         </section>
       ) : isCoach ? (
         <section className="athletes-section">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridAutoRows: '1fr', gap: '1rem' }}>
+          <div className="admin-dashboard-grid">
             {/* Мои спортсмены */}
             <Link
               to="/my-athletes"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s, background 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#0369A1';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className={`coach-dashboard-card ${athletes.length > 0 ? 'coach-tab-create-active' : ''}`}
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>👥</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Мои спортсмены</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Список вашей команды
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span className="coach-dashboard-card-title">Мои спортсмены</span>
               {athletes.length > 0 && (
-                <span style={{
-                  marginTop: '0.75rem',
-                  padding: '0.25rem 0.75rem',
-                  background: '#0369A1',
-                  color: '#F8FAFC',
-                  borderRadius: '12px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  alignSelf: 'flex-start',
-                }}>
+                <span className="coach-dashboard-card-badge admin-badge-moderation">
                   {athletes.length} спортсменов
                 </span>
               )}
@@ -1474,38 +1214,14 @@ async function deleteCompetition(id: number) {
                 setCoachTab("create");
                 openCreateForm();
               }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                padding: '1.5rem',
-                background: coachTab === "create" ? '#10B981' : '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid ' + (coachTab === "create" ? '#10B981' : '#334155'),
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s, background 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                if (coachTab !== "create") {
-                  e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.borderColor = '#10B981';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (coachTab !== "create") {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.borderColor = '#334155';
-                }
-              }}
+              className={`coach-dashboard-card ${coachTab === "create" ? 'coach-tab-create-active' : ''}`}
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>➕</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Добавить спортсмена</strong>
-              <p style={{ fontSize: '0.875rem', color: coachTab === "create" ? '#DCFCE7' : '#94A3B8', margin: 0 }}>
-                Новая карточка
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M8 12h8" />
+                <path d="M12 8v8" />
+              </svg>
+              <span className="coach-dashboard-card-title">Добавить спортсмена</span>
             </div>
 
             {/* Выгрузить в Excel */}
@@ -1528,80 +1244,31 @@ async function deleteCompetition(id: number) {
                     window.URL.revokeObjectURL(url);
                   });
               }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#38BDF8';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="coach-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📊</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Выгрузить в Excel</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Экспорт данных
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <path d="M12 18v-6" />
+                <path d="M8 18h8" />
+              </svg>
+              <span className="coach-dashboard-card-title">Выгрузить в Excel</span>
             </a>
 
             {/* Мои заявки */}
             <Link
               to="/my-requests"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#F59E0B';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="coach-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📋</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Мои заявки</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Заявки на присоединение
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                <path d="M10 12h6" />
+                <path d="M10 16h4" />
+              </svg>
+              <span className="coach-dashboard-card-title">Мои заявки</span>
               {pendingMyRequests > 0 && isCoach && (
-                <span style={{
-                  marginTop: '0.75rem',
-                  padding: '0.25rem 0.75rem',
-                  background: '#F59E0B',
-                  color: '#1E293B',
-                  borderRadius: '12px',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  alignSelf: 'flex-start',
-                }}>
+                <span className="coach-dashboard-card-badge admin-badge-password-reset">
                   {pendingMyRequests} активных
                 </span>
               )}
@@ -1610,177 +1277,57 @@ async function deleteCompetition(id: number) {
             {/* Архив */}
             <Link
               to="/deletion-requests"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#DC2626';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="coach-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📦</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Архив</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Запросы на архивирование
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 6h-2l-2 2H6l-2-2H3a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1Z" />
+                <path d="M3 10h18" />
+                <path d="M9 14h6" />
+              </svg>
+              <span className="coach-dashboard-card-title">Архив</span>
             </Link>
 
             {/* Учётные записи */}
             <Link
               to="/accounts"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#38BDF8';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="coach-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🔐</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Учётные записи</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Логины и пароли
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7 11V6a5 5 0 0 1 10 0v5" />
+                <rect x="5" y="11" width="14" height="8" rx="1.5" ry="1.5" />
+                <circle cx="12" cy="15" r="1" />
+              </svg>
+              <span className="coach-dashboard-card-title">Учётные записи</span>
             </Link>
 
             {/* Клубы */}
             <Link
               to="/clubs"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#4ADE80';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="coach-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🥋</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Клубы</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Управление клубами
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+              </svg>
+              <span className="coach-dashboard-card-title">Клубы</span>
             </Link>
 
             {/* Настройки */}
             <Link
               to="/settings"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#7c3aed';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
+              className="coach-dashboard-card"
             >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>⚙️</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Настройки</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Профиль и выход
-              </p>
+              <svg className="coach-dashboard-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.1a2 2 0 0 1-1-1.72v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span className="coach-dashboard-card-title">Настройки</span>
             </Link>
 
-            {/* Мой профиль */}
-            <Link
-              to="/my-profile"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '1.5rem',
-                background: '#1E293B',
-                borderRadius: '8px',
-                border: '1px solid #334155',
-                textDecoration: 'none',
-                color: '#F8FAFC',
-                transition: 'transform 0.2s, border-color 0.2s',
-                cursor: 'pointer',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = '#38BDF8';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#334155';
-              }}
-            >
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>👤</div>
-              <strong style={{ fontSize: '1.125rem', marginBottom: '0.25rem' }}>Мой профиль</strong>
-              <p style={{ fontSize: '0.875rem', color: '#94A3B8', margin: 0 }}>
-                Личная информация
-              </p>
-            </Link>
           </div>
 
           {/* Содержимое вкладок */}
           {coachTab === "athletes" && (
-            <section style={{ marginTop: '2rem' }} className="athletes-section">
+            <section className="athletes-section" style={{ marginTop: '2rem' }}>
               <div className="search-box">
                 <span>⌕</span>
                 <input
@@ -1885,8 +1432,8 @@ async function deleteCompetition(id: number) {
             </div>
 
             <form onSubmit={saveAthlete}>
-              {/* Загрузка фото — для спортсменов обязательно, для тренеров/админов опционально */}
-              {!editingId && (
+              {/* Загрузка фото — только для спортсменов и тренеров, для админов не нужна */}
+              {!editingId && form.role !== "admin" && (
                 <label className="photo-upload">
                   {photoPreview ? (
                     <img src={photoPreview} alt="Предпросмотр фотографии" />
@@ -1894,7 +1441,7 @@ async function deleteCompetition(id: number) {
                     <span className="photo-placeholder">＋</span>
                   )}
                   <span>
-                    <strong>Фотография {form.role === "athlete" ? "спортсмена" : form.role === "coach" ? "тренера" : "администратора"}</strong>
+                    <strong>Фотография {form.role === "athlete" ? "спортсмена" : "тренера"}</strong>
                     <small>JPG, PNG или WEBP · до 5 МБ</small>
                     <small>{form.role === "athlete" ? "Обязательное поле" : "Необязательное поле"}</small>
                   </span>
@@ -1990,31 +1537,31 @@ async function deleteCompetition(id: number) {
                   />
                 </label>
 
-                {/* Отчество | Дата рождения */}
-                <label>
-                  Отчество
-                  <input
-                    value={form.middle_name}
-                    onChange={(event) => updateField("middle_name", event.target.value)}
-                    maxLength={100}
-                  />
-                </label>
-
-                {(editingId || form.role === "athlete" || (!editingId && isAdmin && (form.role === "coach" || form.role === "admin"))) && (
+                {/* Отчество — не нужно для админов */}
+                {form.role !== "admin" && (
                   <label>
-                    Дата рождения {form.role === "athlete" || editingId ? "*" : ""}
+                    Отчество
                     <input
-                      type="date"
-                      required={form.role === "athlete" || !!editingId}
-                      value={form.birth_date}
-                      onChange={(event) => updateField("birth_date", event.target.value)}
+                      value={form.middle_name}
+                      onChange={(event) => updateField("middle_name", event.target.value)}
+                      maxLength={100}
                     />
                   </label>
                 )}
 
-                {/* Пол | Пояс */}
-                {(editingId || form.role === "athlete" || (!editingId && isAdmin && (form.role === "coach" || form.role === "admin"))) && (
+                {/* Дата рождения, пол, пояс, разряд, клуб, описание — только для спортсменов и тренеров */}
+                {(editingId || form.role === "athlete" || (!editingId && isAdmin && form.role === "coach")) && (
                   <>
+                    <label>
+                      Дата рождения {form.role === "athlete" || editingId ? "*" : ""}
+                      <input
+                        type="date"
+                        required={form.role === "athlete" || !!editingId}
+                        value={form.birth_date}
+                        onChange={(event) => updateField("birth_date", event.target.value)}
+                      />
+                    </label>
+
                     <label>
                       Пол {form.role === "athlete" || editingId ? "*" : ""}
                       <select
@@ -2040,7 +1587,6 @@ async function deleteCompetition(id: number) {
                       </select>
                     </label>
 
-                    {/* Спортивный разряд | Клуб */}
                     <label>
                       Спортивный разряд
                       <input
@@ -2051,11 +1597,11 @@ async function deleteCompetition(id: number) {
                       />
                     </label>
 
-                    {!editingId && isAdmin && (form.role === "coach" || form.role === "admin") && (
+                    {!editingId && isAdmin && form.role === "coach" && (
                       <label>
-                        Клуб {form.role === "coach" ? "*" : ""}
+                        Клуб *
                         <select
-                          required={form.role === "coach"}
+                          required
                           value={form.coach_id}
                           onChange={(event) => updateField("coach_id", event.target.value)}
                         >
@@ -2087,15 +1633,17 @@ async function deleteCompetition(id: number) {
                       </label>
                     )}
 
-                    {/* Описание - только для тренеров/админов */}
-                    {!editingId && isAdmin && (form.role === "coach" || form.role === "admin") && (
+                    {/* Описание - только для тренеров */}
+                    {!editingId && isAdmin && form.role === "coach" && (
                       <label className="full-width">
                         Описание
-                        <input
+                        <textarea
                           placeholder="Описание тренера, его достижения и опыт"
                           value={form.description}
                           onChange={(event) => updateField("description", event.target.value)}
                           maxLength={500}
+                          rows={4}
+                          style={{ resize: "vertical", minHeight: "80px" }}
                         />
                       </label>
                     )}
@@ -2151,7 +1699,7 @@ async function deleteCompetition(id: number) {
                           Авто
                         </button>
                       </div>
-                      <small style={{ color: '#94A3B8', fontSize: '0.75rem' }}>
+                      <small style={{ color: "var(--color-text-tertiary)", fontSize: "0.75rem" }}>
                         Сохраните логин и пароль — они понадобятся для входа
                       </small>
                     </label>

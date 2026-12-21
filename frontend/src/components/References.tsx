@@ -132,17 +132,11 @@ export default function References() {
   return (
     <main className="shell">
       <TopBar
-        title="Справочники"
-        subtitle="Пояса и спортивные разряды"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">СПРАВОЧНИКИ</p>
-        <h1>Пояса и разряды</h1>
-        <p>Управление справочниками для карточек спортсменов.</p>
-      </section>
+      <h1>Справочники</h1>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}

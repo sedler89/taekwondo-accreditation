@@ -89,17 +89,11 @@ export default function AthleteTransfer() {
   return (
     <main className="shell">
       <TopBar
-        title="Передача спортсмена"
-        subtitle="История смены тренеров"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">ПЕРЕДАЧА</p>
-        <h1>Передать тренеру</h1>
-        <p>История передач и назначение нового тренера.</p>
-      </section>
+      <h1>Передача спортсмена</h1>
 
       {error && <div className="global-error">{error}</div>}
       {loading && <p>Загружаем...</p>}
@@ -152,19 +146,25 @@ export default function AthleteTransfer() {
               </div>
             )}
 
-            {history.map((item) => (
-              <div className="competition-card" key={item.id}>
-                <div className="competition-card-content">
-                  <strong>Передача #{item.id}</strong>
-                  <p>
-                    {item.old_coach_id ? `Старый тренер: ID ${item.old_coach_id}` : "Исходный тренер"} →
-                    Новый тренер: ID {item.new_coach_id}
-                  </p>
-                  {item.reason && <p>Причина: {item.reason}</p>}
-                  <small>Дата: {new Date(item.transferred_at).toLocaleString("ru-RU")}</small>
+            {history.map((item) => {
+              const oldCoach = coaches.find(c => c.id === item.old_coach_id);
+              const newCoach = coaches.find(c => c.id === item.new_coach_id);
+              const oldCoachName = oldCoach ? `${oldCoach.last_name} ${oldCoach.first_name} ${oldCoach.middle_name || ""}` : (item.old_coach_id ? `Тренер #${item.old_coach_id}` : "Исходный тренер");
+              const newCoachName = newCoach ? `${newCoach.last_name} ${newCoach.first_name} ${newCoach.middle_name || ""}` : `Тренер #${item.new_coach_id}`;
+
+              return (
+                <div className="competition-card request-card" key={item.id}>
+                  <div className="request-card-content">
+                    <strong className="request-card-title">Передача #{item.id}</strong>
+                    <p className="request-card-message">
+                      {oldCoachName} → {newCoachName}
+                    </p>
+                    {item.reason && <p className="request-card-message">Причина: {item.reason}</p>}
+                    <small className="request-card-date">Дата: {new Date(item.transferred_at).toLocaleString("ru-RU")}</small>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         </>
       )}

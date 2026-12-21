@@ -1,8 +1,14 @@
 
 import os
-from datetime import date, datetime, timedelta
+import subprocess
+import io
+import gzip
+import logging
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
+import threading
+import time
 
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,8 +22,8 @@ import traceback
 from app.database import engine, SessionLocal, settings
 from app.models import (
     Athlete, AthleteVersion, CompetitionResult, User, Club, CoachRequest, PasswordResetRequest,
-    SportRank, BeltGrade, AthleteCoachHistory, AthleteDeletionRequest, AccreditationHistory,
-    AuditLog, Notification
+    SportRank, BeltGrade, AthleteCoachHistory, AthleteDeletionRequest, AccreditationHistory, AccreditationEvent,
+    AuditLog, Notification, LoginAttempt
 )
 from app.export import build_athletes_export
 from app.schemas import (
@@ -53,6 +59,7 @@ from app.schemas import (
     DeletionRequestReview,
     AccreditationCreate,
     AccreditationResponse,
+    AccreditationEventResponse,
     AuditLogResponse,
     NotificationResponse,
 )
@@ -60,27 +67,120 @@ from app.auth import (
     hash_password,
     verify_password,
     create_access_token,
+    generate_password,
     decode_access_token,
     generate_password,
 )
+
+
+class RateLimiter:
+    """Rate limiter для login попыток, хранит данные в БД."""
+    def __init__(self, max_attempts=5, window_minutes=15):
+        self.max_attempts = max_attempts
+        self.window_seconds = window_minutes * 60
+
+    def check_allowed(self, identifier: str) -> tuple[bool, int]:
+        """Проверяет, разрешена ли попытка входа. Удаляет старые записи."""
+        username, client_ip = identifier.split(":")
+        now = datetime.now(timezone.utc)
+        window_start = now - timedelta(seconds=self.window_seconds)
+
+        with SessionLocal() as db:
+            # Удаляем старые записи (старше window)
+            db.query(LoginAttempt).filter(
+                LoginAttempt.username == username,
+                LoginAttempt.attempt_time < window_start
+            ).delete()
+            db.commit()
+
+            # Считаем оставшиеся попытки в окне
+            attempt_count = db.query(LoginAttempt).filter(
+                LoginAttempt.username == username,
+                LoginAttempt.client_ip == client_ip,
+                LoginAttempt.attempt_time >= window_start
+            ).count()
+
+            if attempt_count >= self.max_attempts:
+                # Находим самую старую попытку
+                oldest = db.query(LoginAttempt).filter(
+                    LoginAttempt.username == username,
+                    LoginAttempt.client_ip == client_ip,
+                    LoginAttempt.attempt_time >= window_start
+                ).order_by(LoginAttempt.attempt_time).first()
+
+                if oldest:
+                    seconds_until_reset = int(
+                        (oldest.attempt_time - window_start).total_seconds() + self.window_seconds
+                    )
+                    return False, max(1, seconds_until_reset)
+                return False, self.window_seconds
+
+            return True, 0
+
+    def record_failure(self, identifier: str):
+        """Записывает неудачную попытку входа."""
+        username, client_ip = identifier.split(":")
+
+        with SessionLocal() as db:
+            attempt = LoginAttempt(
+                username=username,
+                client_ip=client_ip,
+                attempt_time=datetime.now(timezone.utc)
+            )
+            db.add(attempt)
+            db.commit()
+
+    def clear(self, identifier: str):
+        """Очищает все попытки входа для пользователя после успешного входа."""
+        username, client_ip = identifier.split(":")
+
+        with SessionLocal() as db:
+            db.query(LoginAttempt).filter(
+                LoginAttempt.username == username,
+                LoginAttempt.client_ip == client_ip
+            ).delete()
+            db.commit()
+
+    def cleanup_old_entries(self):
+        """Периодически очищает очень старые записи (старше 30 дней)."""
+        cutoff_date = datetime.now(timezone.utc) - timedelta(days=30)
+
+        with SessionLocal() as db:
+            db.query(LoginAttempt).filter(
+                LoginAttempt.created_at < cutoff_date
+            ).delete()
+            db.commit()
+
+
+
+login_limiter = RateLimiter(max_attempts=5, window_minutes=15)
+
+# Запуск очистки старых записей каждый час
+def cleanup_rate_limiter():
+    while True:
+        time.sleep(3600)
+        login_limiter.cleanup_old_entries()
+
+cleanup_thread = threading.Thread(target=cleanup_rate_limiter, daemon=True)
+cleanup_thread.start()
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
 
 app = FastAPI(
     title="Taekwondo WT Accreditation API",
     version="0.2.0",
 )
 
-# Middleware для логирования запросов и ошибок
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    print(f"[REQUEST] {request.method} {request.url.path}")
+    logger.info(f"Request: {request.method} {request.url.path}")
     try:
         response = await call_next(request)
-        print(f"[RESPONSE] {request.method} {request.url.path} -> {response.status_code}")
+        logger.info(f"Response: {request.method} {request.url.path} -> {response.status_code}")
         return response
     except Exception as e:
-        print(f"[ERROR] {request.method} {request.url.path}")
-        print(f"[ERROR] Exception: {e}")
-        print(f"[ERROR] Traceback:\n{traceback.format_exc()}")
+        logger.error(f"Error: {request.method} {request.url.path} - {str(e)}")
         raise
 
 app.add_middleware(
@@ -92,11 +192,10 @@ app.add_middleware(
         "http://127.0.0.1:4173",
         "capacitor://localhost",
         "http://localhost",
-        # Дополнительные origin'ы из переменной окружения (через запятую)
         *[o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
     ],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -203,7 +302,10 @@ def create_notification(db, user_id: int, notification_type: str, title: str, me
 
 @app.get("/api/v1/backup")
 def create_backup(current_user: User = Depends(get_current_user)):
-    """Создать резервную копию всех данных (только admin)."""
+    """Создать резервную копию всех данных (только admin).
+
+    Возвращает .json.gz файл (сжатый JSON).
+    """
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Только администратор")
 
@@ -213,14 +315,15 @@ def create_backup(current_user: User = Depends(get_current_user)):
         users = db.scalars(select(User)).all()
         backup["users"] = [
             {
-                "id": u.id, "username": u.username, "password_hash": u.password_hash,
-                "plain_password": u.plain_password, "role": u.role,
+                "id": u.id, "username": u.username, "role": u.role,
                 "last_name": u.last_name, "first_name": u.first_name, "middle_name": u.middle_name,
                 "photo_path": u.photo_path, "birth_date": str(u.birth_date) if u.birth_date else None,
                 "gender": u.gender, "belt": u.belt, "sport_rank": u.sport_rank,
                 "description": u.description, "is_active": u.is_active,
                 "club_id": u.club_id, "athlete_id": u.athlete_id,
                 "created_by_id": u.created_by_id,
+                "password_hash": u.password_hash,
+                "plain_password": u.plain_password,
                 "created_at": str(u.created_at), "updated_at": str(u.updated_at),
             } for u in users
         ]
@@ -245,7 +348,7 @@ def create_backup(current_user: User = Depends(get_current_user)):
 
         competitions = db.scalars(select(CompetitionResult)).all()
         backup["competition_results"] = [
-            {"id": c.id, "version_id": c.version_id, "tournament_name": c.tournament_name, "year": c.year, "placement": c.placement, "weight_category": c.weight_category}
+            {"id": c.id, "athlete_id": c.athlete_id, "tournament_name": c.tournament_name, "year": c.year, "placement": c.placement, "weight_category": c.weight_category}
             for c in competitions
         ]
 
@@ -273,16 +376,30 @@ def create_backup(current_user: User = Depends(get_current_user)):
             for t in transfers
         ]
 
+        accreditation_events = db.scalars(select(AccreditationEvent)).all()
+        backup["accreditation_events"] = [
+            {"id": e.id, "accreditation_id": e.accreditation_id, "action_type": e.action_type, "action_date": str(e.action_date), "valid_from": str(e.valid_from) if e.valid_from else None, "valid_until": str(e.valid_until) if e.valid_until else None, "document_number": e.document_number, "comment": e.comment, "created_at": str(e.created_at)}
+            for e in accreditation_events
+        ]
+
         backup["created_at"] = str(datetime.utcnow())
         backup["version"] = "1.0"
 
     import json
+    json_content = json.dumps(backup, ensure_ascii=False, indent=2).encode('utf-8')
+
+    # Сжимаем JSON в gzip
+    compressed = io.BytesIO()
+    with gzip.GzipFile(fileobj=compressed, mode='wb') as gz:
+        gz.write(json_content)
+    compressed.seek(0)
+
+    filename = f"backup_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.json.gz"
+
     from fastapi.responses import Response
-    content = json.dumps(backup, ensure_ascii=False, indent=2)
-    filename = f"backup_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.json"
     return Response(
-        content=content,
-        media_type="application/json",
+        content=compressed.getvalue(),
+        media_type="application/gzip",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 
@@ -312,6 +429,7 @@ async def restore_backup(request: Request):
             # Теперь удаляем в правильном порядке
             db.execute(text("DELETE FROM notifications"))
             db.execute(text("DELETE FROM audit_logs"))
+            db.execute(text("DELETE FROM accreditation_event"))
             db.execute(text("DELETE FROM accreditation_history"))
             db.execute(text("DELETE FROM athlete_coach_history"))
             db.execute(text("DELETE FROM athlete_deletion_requests"))
@@ -333,6 +451,11 @@ async def restore_backup(request: Request):
             for r in backup.get("sport_ranks", []):
                 db.execute(text("INSERT INTO sport_ranks (id, name, sort_order) VALUES (:id, :name, :sort_order)"), r)
             for u in backup.get("users", []):
+                # Если в бэкапе нет паролей (старый формат), генерируем временный
+                if "password_hash" not in u or "plain_password" not in u:
+                    temp_password = generate_password()
+                    u["password_hash"] = hash_password(temp_password)
+                    u["plain_password"] = None
                 db.execute(text("INSERT INTO users (id, username, password_hash, plain_password, role, last_name, first_name, middle_name, photo_path, birth_date, gender, belt, sport_rank, description, is_active, club_id, athlete_id, created_by_id, created_at, updated_at) VALUES (:id, :username, :password_hash, :plain_password, :role, :last_name, :first_name, :middle_name, :photo_path, :birth_date, :gender, :belt, :sport_rank, :description, :is_active, :club_id, NULL, NULL, :created_at, :updated_at)"), u)
             # Теперь восстанавливаем created_by_id
             for u in backup.get("users", []):
@@ -349,7 +472,7 @@ async def restore_backup(request: Request):
                 if u.get("athlete_id"):
                     db.execute(text("UPDATE users SET athlete_id = :athlete_id WHERE id = :id"), {"id": u["id"], "athlete_id": u["athlete_id"]})
             for c in backup.get("competition_results", []):
-                db.execute(text("INSERT INTO competition_results (id, version_id, tournament_name, year, placement, weight_category) VALUES (:id, :version_id, :tournament_name, :year, :placement, :weight_category)"), c)
+                db.execute(text("INSERT INTO competition_results (id, athlete_id, tournament_name, year, placement, weight_category) VALUES (:id, :athlete_id, :tournament_name, :year, :placement, :weight_category)"), c)
             for r in backup.get("coach_requests", []):
                 db.execute(text("INSERT INTO coach_requests (id, user_id, club_id, status, message, admin_comment, reviewed_by_id, reviewed_at, created_at) VALUES (:id, :user_id, :club_id, :status, :message, :admin_comment, :reviewed_by_id, :reviewed_at, :created_at)"), r)
             for a in backup.get("accreditation_history", []):
@@ -369,18 +492,34 @@ async def restore_backup(request: Request):
 
 
 @app.post("/api/v1/auth/login", response_model=TokenResponse)
-def login(credentials: UserLogin):
+def login(credentials: UserLogin, request: Request):
     """Вход в систему."""
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limit_key = f"{credentials.username}:{client_ip}"
+
+    # Проверяем rate limit перед проверкой пароля
+    is_allowed, seconds_until_reset = login_limiter.check_allowed(rate_limit_key)
+    if not is_allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Слишком много попыток входа. Попробуйте через {seconds_until_reset} секунд."
+        )
+
     with SessionLocal() as db:
         user = db.scalar(
             select(User).where(User.username == credentials.username)
         )
 
         if not user or not verify_password(credentials.password, user.password_hash):
+            # Неудачная попытка — записываем её
+            login_limiter.record_failure(rate_limit_key)
             raise HTTPException(status_code=401, detail="Неверный логин или пароль")
 
         if not user.is_active:
             raise HTTPException(status_code=403, detail="Учётная запись заблокирована")
+
+        # Успешный вход — очищаем счётчик
+        login_limiter.clear(rate_limit_key)
 
         access_token = create_access_token(data={"sub": str(user.id)})
 
@@ -473,41 +612,58 @@ def get_me(current_user: User = Depends(get_current_user)):
     return UserResponse.model_validate(current_user)
 
 
-@app.get("/api/v1/clubs/{club_id}/members", response_model=list[UserWithPassword])
+@app.get("/api/v1/clubs/{club_id}/members", response_model=list[UserResponse])
 def get_club_members(club_id: int, current_user: User = Depends(get_current_user)):
-    """Получить всех членов клуба (тренеров и спортсменов, которых они создали)."""
+    """Получить всех членов клуба (тренеров и спортсменов, которых они создали).
+
+    По требованию: все роли видят членов любого клуба.
+    """
     with SessionLocal() as db:
-        # Тренеры, состоящие в этом клубе (только активные — не архивированные)
         coaches = db.scalars(
-            select(User).where(User.club_id == club_id, User.role == "coach", User.is_active == True).order_by(User.last_name, User.first_name)
+            select(User).where(User.club_id == club_id, User.role == "coach").order_by(User.last_name, User.first_name)
         ).all()
 
-        # Спортсмены, созданные тренерами этого клуба (только не архивированные)
-        athlete_users = db.scalars(
-            select(User).where(
-                User.created_by_id.in_([c.id for c in coaches]),
-                User.role == "athlete"
-            ).order_by(User.last_name, User.first_name)
-        ).all()
+        coach_ids = [c.id for c in coaches]
+        athlete_users = []
+        if coach_ids:
+            athlete_users = db.scalars(
+                select(User).where(
+                    User.created_by_id.in_(coach_ids),
+                    User.role == "athlete"
+                ).order_by(User.last_name, User.first_name)
+            ).all()
 
-        # Фильтруем — оставляем только спортсменов у которых is_archived == False
+        athlete_ids = [u.athlete_id for u in athlete_users if u.athlete_id]
+        athletes_map = {}
+        if athlete_ids:
+            athletes = db.scalars(
+                select(Athlete).where(Athlete.id.in_(athlete_ids))
+            ).all()
+            athletes_map = {a.id: a for a in athletes}
+
+        version_ids = [a.current_version_id for a in athletes_map.values() if a.current_version_id]
+        versions_map = {}
+        if version_ids:
+            versions = db.scalars(
+                select(AthleteVersion).where(AthleteVersion.id.in_(version_ids))
+            ).all()
+            versions_map = {v.id: v for v in versions}
+
         active_athletes = []
         for athlete_user in athlete_users:
-            if athlete_user.athlete_id:
-                athlete = db.get(Athlete, athlete_user.athlete_id)
-                if athlete and not athlete.is_archived:
-                    if athlete.current_version_id:
-                        version = db.get(AthleteVersion, athlete.current_version_id)
-                        if version:
-                            athlete_user.photo_path = version.photo_path
+            if athlete_user.athlete_id and athlete_user.athlete_id in athletes_map:
+                athlete = athletes_map[athlete_user.athlete_id]
+                if not athlete.is_archived:
+                    if athlete.current_version_id and athlete.current_version_id in versions_map:
+                        version = versions_map[athlete.current_version_id]
+                        athlete_user.photo_path = version.photo_path
                     active_athletes.append(athlete_user)
 
         members = coaches + active_athletes
 
-        # Явно убеждаемся, что все данные загружены
         result = []
         for member in members:
-            result.append(UserWithPassword.model_validate(member))
+            result.append(UserResponse.model_validate(member))
         return result
 
 
@@ -617,7 +773,7 @@ def update_user(
 
         # Обработка фотографии
         if photo:
-            upload_dir = Path("uploads/users")
+            upload_dir = Path(__file__).parent.parent / "uploads" / "users"
             upload_dir.mkdir(parents=True, exist_ok=True)
 
             # Читаем и преобразуем фото
@@ -664,7 +820,7 @@ def delete_user(
             db.execute(text("DELETE FROM accreditation_history WHERE athlete_id = :aid"), {"aid": athlete_id})
             db.execute(text("DELETE FROM athlete_deletion_requests WHERE athlete_id = :aid"), {"aid": athlete_id})
             db.execute(text("UPDATE users SET athlete_id = NULL WHERE athlete_id = :aid"), {"aid": athlete_id})
-            db.execute(text("DELETE FROM competition_results WHERE version_id IN (SELECT id FROM athlete_versions WHERE athlete_id = :aid)"), {"aid": athlete_id})
+            db.execute(text("DELETE FROM competition_results WHERE athlete_id = :aid"), {"aid": athlete_id})
             db.execute(text("DELETE FROM athlete_versions WHERE athlete_id = :aid"), {"aid": athlete_id})
             db.execute(text("DELETE FROM athletes WHERE id = :aid"), {"aid": athlete_id})
             db.commit()
@@ -760,17 +916,16 @@ def get_my_athlete_card(current_user: User = Depends(get_current_user)):
 
         competitions = db.scalars(
             select(CompetitionResult)
-            .where(CompetitionResult.version_id == current_version.id)
+            .where(CompetitionResult.athlete_id == athlete.id)
             .order_by(CompetitionResult.year.desc(), CompetitionResult.id.desc())
         ).all()
 
-        # Загружаем имя тренера и клуб
-        coach = db.get(User, athlete.created_by_id)
+        coach = db.scalar(select(User).where(User.id == athlete.created_by_id))
         coach_name = f"{coach.last_name} {coach.first_name}" if coach else None
 
         club_name = None
         if coach and coach.club_id:
-            club = db.get(Club, coach.club_id)
+            club = db.scalar(select(Club).where(Club.id == coach.club_id))
             club_name = club.name if club else None
 
         return {
@@ -1017,7 +1172,10 @@ def delete_coach_request(
 @app.get("/api/v1/athletes", response_model=list[AthleteResponse])
 def list_athletes(q: str | None = None, include_archived: bool = False, current_user: User = Depends(get_current_user)):
     with SessionLocal() as db:
-        query = select(Athlete).options(selectinload(Athlete.versions))
+        query = select(Athlete).options(
+            selectinload(Athlete.versions),
+            selectinload(Athlete.created_by)
+        )
 
         # Исключаем архивированных по умолчанию
         if not include_archived:
@@ -1057,9 +1215,8 @@ def list_athletes(q: str | None = None, include_archived: bool = False, current_
                        (current_version.middle_name and search in current_version.middle_name.lower())):
                     continue
 
-            # Загружаем имя тренера
-            coach = db.get(User, athlete.created_by_id)
-            coach_name = f"{coach.last_name} {coach.first_name}" if coach else None
+            # Используем pre-loaded created_by relationship вместо N+1 запроса
+            coach_name = f"{athlete.created_by.last_name} {athlete.created_by.first_name}" if athlete.created_by else None
 
             result.append(AthleteResponse(
                 id=athlete.id,
@@ -1210,17 +1367,16 @@ def get_athlete(athlete_id: int):
 
         competitions = db.scalars(
             select(CompetitionResult)
-            .where(CompetitionResult.version_id == current_version.id)
+            .where(CompetitionResult.athlete_id == athlete.id)
             .order_by(CompetitionResult.year.desc(), CompetitionResult.id.desc())
         ).all()
 
-        # Загружаем имя тренера и клуб
-        coach = db.get(User, athlete.created_by_id)
+        coach = db.scalar(select(User).where(User.id == athlete.created_by_id))
         coach_name = f"{coach.last_name} {coach.first_name}" if coach else None
 
         club_name = None
         if coach and coach.club_id:
-            club = db.get(Club, coach.club_id)
+            club = db.scalar(select(Club).where(Club.id == coach.club_id))
             club_name = club.name if club else None
 
         return {
@@ -1390,24 +1546,6 @@ async def update_athlete(
                     "/moderation"
                 )
 
-        # Переносим соревнования в новую версию, чтобы история не терялась
-        old_competitions = db.scalars(
-            select(CompetitionResult).where(
-                CompetitionResult.version_id == current_version.id
-            )
-        ).all()
-
-        for comp in old_competitions:
-            db.add(
-                CompetitionResult(
-                    version_id=version.id,
-                    tournament_name=comp.tournament_name,
-                    year=comp.year,
-                    placement=comp.placement,
-                    weight_category=comp.weight_category,
-                )
-            )
-
         db.commit()
         db.refresh(version)
 
@@ -1516,7 +1654,7 @@ def delete_athlete(athlete_id: int, current_user: User = Depends(get_current_use
         db.execute(text("DELETE FROM accreditation_history WHERE athlete_id = :aid"), {"aid": athlete_id})
         db.execute(text("DELETE FROM athlete_deletion_requests WHERE athlete_id = :aid"), {"aid": athlete_id})
         db.execute(text("UPDATE users SET athlete_id = NULL WHERE athlete_id = :aid"), {"aid": athlete_id})
-        db.execute(text("DELETE FROM competition_results WHERE version_id IN (SELECT id FROM athlete_versions WHERE athlete_id = :aid)"), {"aid": athlete_id})
+        db.execute(text("DELETE FROM competition_results WHERE athlete_id = :aid"), {"aid": athlete_id})
         db.execute(text("DELETE FROM athlete_versions WHERE athlete_id = :aid"), {"aid": athlete_id})
         db.execute(text("DELETE FROM athletes WHERE id = :aid"), {"aid": athlete_id})
 
@@ -1563,7 +1701,7 @@ def create_competition(
             )
 
         competition = CompetitionResult(
-            version_id=athlete.current_version_id,
+            athlete_id=athlete_id,
             **competition_data.model_dump(),
         )
 
@@ -1628,7 +1766,11 @@ def delete_competition(competition_id: int, current_user: User = Depends(get_cur
 
 
 @app.get("/api/v1/moderation/pending", response_model=list[AthleteVersionResponse])
-def list_pending_versions(current_user: User = Depends(get_current_user)):
+def list_pending_versions(
+    current_user: User = Depends(get_current_user),
+    skip: int = 0,
+    limit: int = 50
+):
     """Список версий на модерации (только admin)."""
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Только админ")
@@ -1638,6 +1780,8 @@ def list_pending_versions(current_user: User = Depends(get_current_user)):
             select(AthleteVersion)
             .where(AthleteVersion.status == "pending")
             .order_by(AthleteVersion.created_at)
+            .offset(skip)
+            .limit(limit)
         ).all()
         return versions
 
@@ -1645,17 +1789,25 @@ def list_pending_versions(current_user: User = Depends(get_current_user)):
 @app.get("/api/v1/moderation/{version_id}/details")
 def get_version_details(version_id: int, current_user: User = Depends(get_current_user)):
     """Получить деталь версии с информацией о тренере и текущей версией для сравнения."""
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Только админ")
-
     with SessionLocal() as db:
         version = db.get(AthleteVersion, version_id)
         if not version:
             raise HTTPException(status_code=404, detail="Версия не найдена")
 
-        athlete = db.get(Athlete, version.athlete_id)
+        # Загружаем Athlete с его relationships (coach и club)
+        athlete = db.scalar(
+            select(Athlete)
+            .where(Athlete.id == version.athlete_id)
+            .options(
+                selectinload(Athlete.created_by).selectinload(User.club)
+            )
+        )
         if not athlete:
             raise HTTPException(status_code=404, detail="Спортсмен не найден")
+
+        # Проверка прав: только админ или тренер этого спортсмена
+        if current_user.role != "admin" and athlete.created_by_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Доступ запрещен")
 
         # Получаем предыдущую версию (N-1) для сравнения
         # Для просмотра истории: предыдущая версия по номеру
@@ -1676,17 +1828,13 @@ def get_version_details(version_id: int, current_user: User = Depends(get_curren
         if prev_version is None and athlete.current_version_id and athlete.current_version_id != version.id:
             prev_version = db.get(AthleteVersion, athlete.current_version_id)
 
-        # Получаем информацию о тренере
-        coach = db.get(User, athlete.created_by_id)
-
-        # Получаем информацию о клубе тренера
-        club = None
-        if coach and coach.club_id:
-            club = db.get(Club, coach.club_id)
+        # Используем pre-loaded relationships
+        coach = athlete.created_by
+        club = coach.club if coach else None
 
         # Получаем историю выступлений
         competitions = db.scalars(
-            select(CompetitionResult).where(CompetitionResult.version_id == version.id)
+            select(CompetitionResult).where(CompetitionResult.athlete_id == athlete.id)
         ).all()
 
         return {
@@ -1736,7 +1884,11 @@ def list_my_athlete_versions(current_user: User = Depends(get_current_user)):
 
 
 @app.get("/api/v1/moderation/history", response_model=list[AthleteVersionResponse])
-def list_moderation_history(current_user: User = Depends(get_current_user)):
+def list_moderation_history(
+    current_user: User = Depends(get_current_user),
+    skip: int = 0,
+    limit: int = 50
+):
     """История рассмотренных версий (только admin)."""
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Только админ")
@@ -1746,7 +1898,8 @@ def list_moderation_history(current_user: User = Depends(get_current_user)):
             select(AthleteVersion)
             .where(AthleteVersion.status.in_(["approved", "rejected"]))
             .order_by(AthleteVersion.moderated_at.desc().nullslast())
-            .limit(100)
+            .offset(skip)
+            .limit(limit)
         ).all()
         return versions
 
@@ -1876,59 +2029,102 @@ def delete_version_from_history(version_id: int, current_user: User = Depends(ge
 @app.get("/api/v1/export/athletes.xlsx")
 def export_athletes_xlsx(current_user: User = Depends(get_current_user)):
     """
-    Выгрузка реестра спортсменов и результатов выступлений в Excel.
+    Выгрузка реестра спортсменов в Excel.
 
     Доступ: admin и coach.
+    Столбцы: №, Фамилия, Имя, Отчество, Дата рождения, Пол, Пояс, Разряд, Клуб, Статус аккредитации, Дата истечения
     """
     if current_user.role not in ["admin", "coach"]:
         raise HTTPException(status_code=403, detail="Только админ и тренер могут выгружать данные")
 
     with SessionLocal() as db:
-        athletes = db.scalars(
-            select(Athlete).options(
-                selectinload(Athlete.versions).selectinload(AthleteVersion.competitions)
-            )
-        ).all()
+        # Загружаем спортсменов
+        athletes_query = select(Athlete).where(Athlete.is_archived.is_(False))
+        athletes = db.scalars(athletes_query).all()
 
-        athlete_rows: list[dict] = []
-        competition_rows: list[dict] = []
+        if not athletes:
+            athlete_rows = []
+        else:
+            # Batch load: загружаем ВСЕ зависимости одним запросом перед циклом
+            athlete_ids = [a.id for a in athletes]
+            current_version_ids = [a.current_version_id for a in athletes if a.current_version_id]
 
-        for athlete in athletes:
-            current_version = next(
-                (v for v in athlete.versions if v.id == athlete.current_version_id),
-                None,
-            )
-            if not current_version:
-                continue
+            # 1. Загружаем все нужные версии за один запрос
+            versions_map = {}
+            if current_version_ids:
+                versions = db.scalars(
+                    select(AthleteVersion).where(AthleteVersion.id.in_(current_version_ids))
+                ).all()
+                versions_map = {v.id: v for v in versions}
 
-            athlete_rows.append(
-                {
-                    "id": athlete.id,
-                    "last_name": current_version.last_name,
-                    "first_name": current_version.first_name,
-                    "middle_name": current_version.middle_name,
-                    "birth_date": current_version.birth_date,
-                    "gender": current_version.gender,
-                    "sport_rank": current_version.sport_rank,
-                    "belt": current_version.belt,
-                    "version_number": current_version.version_number,
-                    "created_at": current_version.created_at,
-                }
-            )
+            # 2. Загружаем всех User спортсменов за один запрос
+            users_map = {}
+            users = db.scalars(
+                select(User).where(User.athlete_id.in_(athlete_ids))
+            ).all()
+            users_by_athlete = {u.athlete_id: u for u in users}
 
-            for comp in current_version.competitions:
-                competition_rows.append(
+            # 3. Загружаем все Club за один запрос (если есть)
+            club_ids = [u.club_id for u in users if u.club_id]
+            clubs_map = {}
+            if club_ids:
+                clubs = db.scalars(
+                    select(Club).where(Club.id.in_(club_ids))
+                ).all()
+                clubs_map = {c.id: c for c in clubs}
+
+            # 4. Загружаем все AccreditationHistory за один запрос
+            accreds_map = {}
+            accreds = db.scalars(
+                select(AccreditationHistory)
+                .where(AccreditationHistory.athlete_id.in_(athlete_ids))
+                .order_by(AccreditationHistory.athlete_id, AccreditationHistory.issued_at.desc())
+            ).all()
+            # Выбираем последнюю аккредитацию для каждого спортсмена
+            for accred in accreds:
+                if accred.athlete_id not in accreds_map:
+                    accreds_map[accred.athlete_id] = accred
+
+            # Теперь цикл работает с данными уже загруженными в памяти (0 SQL запросов!)
+            athlete_rows: list[dict] = []
+
+            for athlete in athletes:
+                current_version = versions_map.get(athlete.current_version_id)
+                if not current_version:
+                    continue
+
+                user = users_by_athlete.get(athlete.id)
+                club_name = "—"
+                if user and user.club_id:
+                    club = clubs_map.get(user.club_id)
+                    if club:
+                        club_name = club.name
+
+                latest_accred = accreds_map.get(athlete.id)
+                accred_status = "Нет"
+                accred_valid_until = None
+                if latest_accred:
+                    accred_status = latest_accred.status
+                    if latest_accred.valid_until:
+                        accred_valid_until = latest_accred.valid_until.isoformat()
+
+                athlete_rows.append(
                     {
+                        "id": athlete.id,
                         "last_name": current_version.last_name,
                         "first_name": current_version.first_name,
-                        "tournament_name": comp.tournament_name,
-                        "year": comp.year,
-                        "placement": comp.placement,
-                        "weight_category": comp.weight_category,
+                        "middle_name": current_version.middle_name,
+                        "birth_date": current_version.birth_date,
+                        "gender": current_version.gender,
+                        "belt": current_version.belt,
+                        "sport_rank": current_version.sport_rank,
+                        "club_name": club_name,
+                        "accred_status": accred_status,
+                        "accred_valid_until": accred_valid_until,
                     }
                 )
 
-    content = build_athletes_export(athlete_rows, competition_rows)
+    content = build_athletes_export(athlete_rows)
 
     filename = f"accreditation_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
 
@@ -2057,9 +2253,11 @@ def create_password_reset_public(request_data: dict):
                 athlete_version = db.scalar(version_query)
 
                 if athlete_version:
-                    # Нашли версию спортсмена — получаем athlete_id
+                    # Нашли версию спортсмена — получаем athlete и его User через relationship
                     athlete = db.scalar(
-                        select(Athlete).where(Athlete.id == athlete_version.athlete_id)
+                        select(Athlete)
+                        .where(Athlete.id == athlete_version.athlete_id)
+                        .options(selectinload(Athlete.created_by))
                     )
 
                     if athlete:
@@ -2274,30 +2472,33 @@ def delete_password_reset_request(
 def search_athletes(q: str, current_user: User = Depends(get_current_user)):
     """Поиск спортсменов по имени или фамилии."""
     with SessionLocal() as db:
-        query = select(Athlete).options(selectinload(Athlete.versions)).where(Athlete.is_archived.is_(False))
-        athletes = db.scalars(query).all()
+        search = q.strip().lower()
+
+        # Находим версии по поиску в имени/фамилии
+        versions = db.scalars(
+            select(AthleteVersion)
+            .join(Athlete, AthleteVersion.athlete_id == Athlete.id)
+            .where(
+                Athlete.is_archived.is_(False),
+                Athlete.current_version_id == AthleteVersion.id,
+                (func.lower(AthleteVersion.last_name).contains(search)) |
+                (func.lower(AthleteVersion.first_name).contains(search)) |
+                (func.lower(AthleteVersion.middle_name).contains(search))
+            )
+        ).all()
 
         result = []
-        for athlete in athletes:
-            current_version = next(
-                (v for v in athlete.versions if v.id == athlete.current_version_id),
-                None
-            )
-            if current_version:
-                search = q.strip().lower()
-                if (search in current_version.last_name.lower() or
-                    search in current_version.first_name.lower() or
-                    (current_version.middle_name and search in current_version.middle_name.lower())):
-                    result.append({
-                        "id": athlete.id,
-                        "last_name": current_version.last_name,
-                        "first_name": current_version.first_name,
-                        "middle_name": current_version.middle_name,
-                        "birth_date": current_version.birth_date.isoformat(),
-                        "belt": current_version.belt,
-                        "sport_rank": current_version.sport_rank,
-                        "photo_path": current_version.photo_path,
-                    })
+        for version in versions:
+            result.append({
+                "id": version.athlete_id,
+                "last_name": version.last_name,
+                "first_name": version.first_name,
+                "middle_name": version.middle_name,
+                "birth_date": version.birth_date.isoformat(),
+                "belt": version.belt,
+                "sport_rank": version.sport_rank,
+                "photo_path": version.photo_path,
+            })
 
         return result
 
@@ -2438,7 +2639,9 @@ def transfer_athlete(
         athlete.created_by_id = transfer.new_coach_id
 
         # Уведомляем обоих тренеров и спортсмена
-        athlete_name = f"{athlete.versions[0].last_name} {athlete.versions[0].first_name}" if athlete.versions else "спортсмен"
+        athlete_name = "спортсмен"
+        if athlete.versions:
+            athlete_name = f"{athlete.versions[0].last_name} {athlete.versions[0].first_name}"
         old_coach = db.get(User, old_coach_id)
 
         # Старому тренеру
@@ -2542,7 +2745,9 @@ def create_deletion_request(
         else:
             # Если тренер — уведомляем всех админов о новой заявке
             admins = db.scalars(select(User).where(User.role == "admin", User.is_active == True)).all()
-            athlete_name = f"{athlete.versions[0].last_name} {athlete.versions[0].first_name}" if athlete.versions else "спортсмена"
+            athlete_name = "спортсмена"
+            if athlete.versions:
+                athlete_name = f"{athlete.versions[0].last_name} {athlete.versions[0].first_name}"
             for admin in admins:
                 create_notification(
                     db,
@@ -2801,7 +3006,9 @@ def unarchive_athlete(
 
             # Уведомляем всех админов
             admins = db.scalars(select(User).where(User.role == "admin", User.is_active == True)).all()
-            athlete_name = f"{athlete.versions[0].last_name} {athlete.versions[0].first_name}" if athlete.versions else "спортсмена"
+            athlete_name = "спортсмена"
+            if athlete.versions:
+                athlete_name = f"{athlete.versions[0].last_name} {athlete.versions[0].first_name}"
             for admin in admins:
                 create_notification(
                     db,
@@ -2913,6 +3120,32 @@ def create_accreditation(
         db.commit()
         db.refresh(new_accreditation)
 
+        # Создаём событие в истории
+        event = AccreditationEvent(
+            accreditation_id=new_accreditation.id,
+            action_type="issued",
+            action_date=date.today(),
+            valid_from=accreditation.valid_from,
+            valid_until=accreditation.valid_until,
+            document_number=accreditation.document_number,
+            comment=accreditation.comment,
+        )
+        db.add(event)
+        db.commit()
+
+        # Сериализуем результат ДО закрытия сессии
+        result = AccreditationResponse(
+            id=new_accreditation.id,
+            athlete_id=new_accreditation.athlete_id,
+            status=new_accreditation.status,
+            valid_from=new_accreditation.valid_from,
+            valid_until=new_accreditation.valid_until,
+            document_number=new_accreditation.document_number,
+            comment=new_accreditation.comment,
+            issued_by_id=new_accreditation.issued_by_id,
+            issued_at=new_accreditation.issued_at,
+        )
+
         # Получаем имя спортсмена из текущей версии
         current_ver = db.get(AthleteVersion, athlete.current_version_id) if athlete.current_version_id else None
         if not current_ver:
@@ -2950,12 +3183,14 @@ def create_accreditation(
                 "/my-profile"
             )
 
-        return new_accreditation
+        return result
 
 
 class AccreditationUpdate(BaseModel):
     valid_until: date | None = None
     status: str | None = None
+    document_number: str | None = None
+    comment: str | None = None
 
 
 @app.put("/api/v1/accreditation/{accreditation_id}", response_model=AccreditationResponse)
@@ -2979,12 +3214,52 @@ def update_accreditation(
 
         if data.valid_until is not None:
             acc.valid_until = data.valid_until
+        if data.document_number is not None:
+            acc.document_number = data.document_number
+        if data.comment is not None:
+            acc.comment = data.comment
         if data.status is not None:
             if data.status not in ("active", "revoked"):
                 raise HTTPException(status_code=400, detail="Недопустимый статус")
             acc.status = data.status
+            if data.status == "revoked":
+                acc.valid_until = date.today()
         db.commit()
         db.refresh(acc)
+
+        # Определяем тип события
+        event_action = None
+        if data.status == "revoked":
+            event_action = "revoked"
+        elif data.valid_until is not None or data.document_number is not None or data.comment is not None:
+            event_action = "changed"
+
+        # Создаём событие
+        if event_action:
+            event = AccreditationEvent(
+                accreditation_id=acc.id,
+                action_type=event_action,
+                action_date=date.today(),
+                valid_from=acc.valid_from,
+                valid_until=acc.valid_until,
+                document_number=acc.document_number,
+                comment=acc.comment,
+            )
+            db.add(event)
+            db.commit()
+
+        # Сериализуем результат ДО закрытия сессии
+        result = AccreditationResponse(
+            id=acc.id,
+            athlete_id=acc.athlete_id,
+            status=acc.status,
+            valid_from=acc.valid_from,
+            valid_until=acc.valid_until,
+            document_number=acc.document_number,
+            comment=acc.comment,
+            issued_by_id=acc.issued_by_id,
+            issued_at=acc.issued_at,
+        )
 
         # Уведомления
         valid_until_str = acc.valid_until.strftime("%d.%m.%Y") if acc.valid_until else "бессрочно"
@@ -3014,7 +3289,7 @@ def update_accreditation(
                     "Ваша аккредитация отозвана",
                     "Аккредитация отозвана администратором.", "/my-profile")
 
-        return acc
+        return result
 
 
 @app.get("/api/v1/accreditation/{athlete_id}", response_model=list[AccreditationResponse])
@@ -3059,6 +3334,55 @@ def list_all_accreditations(current_user: User = Depends(get_current_user)):
         return accreditations
 
 
+@app.get("/api/v1/accreditation/{athlete_id}/events", response_model=list[AccreditationEventResponse])
+def get_accreditation_events(athlete_id: int, current_user: User = Depends(get_current_user)):
+    """Получить все события аккредитации спортсмена."""
+    with SessionLocal() as db:
+        athlete = db.get(Athlete, athlete_id)
+        if not athlete:
+            raise HTTPException(status_code=404, detail="Спортсмен не найден")
+
+        if current_user.role == "coach":
+            if athlete.created_by_id != current_user.id:
+                raise HTTPException(status_code=403, detail="Доступ запрещен")
+        elif current_user.role == "athlete":
+            athlete_user = db.scalar(select(User).where(User.athlete_id == athlete_id))
+            if not athlete_user or athlete_user.id != current_user.id:
+                raise HTTPException(status_code=403, detail="Доступ запрещен")
+
+        events = db.scalars(
+            select(AccreditationEvent)
+            .join(AccreditationHistory)
+            .where(AccreditationHistory.athlete_id == athlete_id)
+            .order_by(AccreditationEvent.created_at.desc())
+        ).all()
+        return events
+
+
+@app.delete("/api/v1/accreditation-event/{event_id}")
+def delete_accreditation_event(event_id: int, current_user: User = Depends(get_current_user)):
+    """Удалить событие аккредитации из истории (только admin)."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Только админ")
+
+    with SessionLocal() as db:
+        event = db.get(AccreditationEvent, event_id)
+        if not event:
+            raise HTTPException(status_code=404, detail="Событие не найдено")
+
+        acc = db.get(AccreditationHistory, event.accreditation_id)
+        if not acc:
+            raise HTTPException(status_code=404, detail="Аккредитация не найдена")
+
+        athlete = db.get(Athlete, acc.athlete_id)
+        if not athlete:
+            raise HTTPException(status_code=404, detail="Спортсмен не найден")
+
+        db.delete(event)
+        db.commit()
+        return {"detail": "Событие удалено"}
+
+
 # ==================== ЖУРНАЛ ДЕЙСТВИЙ ====================
 
 @app.get("/api/v1/audit-logs", response_model=list[AuditLogResponse])
@@ -3096,6 +3420,30 @@ def get_notifications(current_user: User = Depends(get_current_user)):
         return notifications
 
 
+@app.put("/api/v1/notifications/bulk/read", status_code=200)
+def mark_all_notifications_read(current_user: User = Depends(get_current_user)):
+    """Отметить все уведомления текущего пользователя как прочитанные."""
+    with SessionLocal() as db:
+        db.execute(
+            text("UPDATE notifications SET is_read = true, read_at = :now WHERE user_id = :uid AND is_read = false"),
+            {"uid": current_user.id, "now": datetime.now(timezone.utc)}
+        )
+        db.commit()
+        return {"status": "ok", "message": "Все уведомления отмечены как прочитанные"}
+
+
+@app.delete("/api/v1/notifications/bulk", status_code=200)
+def delete_all_notifications(current_user: User = Depends(get_current_user)):
+    """Удалить все уведомления текущего пользователя."""
+    with SessionLocal() as db:
+        db.execute(
+            text("DELETE FROM notifications WHERE user_id = :uid"),
+            {"uid": current_user.id}
+        )
+        db.commit()
+        return {"status": "ok", "message": "Все уведомления удалены"}
+
+
 @app.put("/api/v1/notifications/{notification_id}/read", response_model=NotificationResponse)
 def mark_notification_read(notification_id: int, current_user: User = Depends(get_current_user)):
     """Отметить уведомление как прочитанное."""
@@ -3103,11 +3451,12 @@ def mark_notification_read(notification_id: int, current_user: User = Depends(ge
         notification = db.get(Notification, notification_id)
         if not notification:
             raise HTTPException(status_code=404, detail="Уведомление не найдено")
-        
+
         if notification.user_id != current_user.id:
             raise HTTPException(status_code=403, detail="Недостаточно прав")
-        
+
         notification.is_read = True
+        notification.read_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(notification)
         return notification
@@ -3120,10 +3469,10 @@ def delete_notification(notification_id: int, current_user: User = Depends(get_c
         notification = db.get(Notification, notification_id)
         if not notification:
             raise HTTPException(status_code=404, detail="Уведомление не найдено")
-        
+
         if notification.user_id != current_user.id and current_user.role != "admin":
             raise HTTPException(status_code=403, detail="Недостаточно прав")
-        
+
         db.delete(notification)
         db.commit()
 
@@ -3172,7 +3521,123 @@ def seed_references():
         db.commit()
 
 
+def auto_backup_worker():
+    """Фоновый процесс для автоматического резервного копирования в 3:00 ночи."""
+    import json
+
+    backups_dir = Path("backups")
+    backups_dir.mkdir(exist_ok=True, mode=0o700)
+
+    while True:
+        try:
+            now = datetime.now()
+            # Запускаем бэкап в 3:00 ночи
+            next_run = now.replace(hour=3, minute=0, second=0, microsecond=0)
+            if now > next_run:
+                next_run += timedelta(days=1)
+
+            sleep_seconds = (next_run - now).total_seconds()
+            time.sleep(sleep_seconds)
+
+            # Создаём бэкап
+            with SessionLocal() as db:
+                backup = {}
+
+                users = db.scalars(select(User)).all()
+                backup["users"] = [
+                    {
+                        "id": u.id, "username": u.username, "role": u.role,
+                        "last_name": u.last_name, "first_name": u.first_name, "middle_name": u.middle_name,
+                        "photo_path": u.photo_path, "birth_date": str(u.birth_date) if u.birth_date else None,
+                        "gender": u.gender, "belt": u.belt, "sport_rank": u.sport_rank,
+                        "description": u.description, "is_active": u.is_active,
+                        "club_id": u.club_id, "athlete_id": u.athlete_id,
+                        "created_by_id": u.created_by_id,
+                        "password_hash": u.password_hash,
+                        "plain_password": u.plain_password,
+                        "created_at": str(u.created_at), "updated_at": str(u.updated_at),
+                    } for u in users
+                ]
+
+                clubs = db.scalars(select(Club)).all()
+                backup["clubs"] = [
+                    {"id": c.id, "name": c.name, "description": c.description, "photo_path": c.photo_path, "created_at": str(c.created_at)}
+                    for c in clubs
+                ]
+
+                athletes = db.scalars(select(Athlete)).all()
+                backup["athletes"] = [
+                    {"id": a.id, "current_version_id": a.current_version_id, "created_by_id": a.created_by_id, "is_archived": a.is_archived, "created_at": str(a.created_at), "updated_at": str(a.updated_at)}
+                    for a in athletes
+                ]
+
+                versions = db.scalars(select(AthleteVersion)).all()
+                backup["athlete_versions"] = [
+                    {"id": v.id, "athlete_id": v.athlete_id, "version_number": v.version_number, "status": v.status, "last_name": v.last_name, "first_name": v.first_name, "middle_name": v.middle_name, "birth_date": str(v.birth_date), "gender": v.gender, "sport_rank": v.sport_rank, "belt": v.belt, "photo_path": v.photo_path, "moderation_comment": v.moderation_comment, "moderated_by_id": v.moderated_by_id, "moderated_at": str(v.moderated_at) if v.moderated_at else None, "created_at": str(v.created_at)}
+                    for v in versions
+                ]
+
+                competitions = db.scalars(select(CompetitionResult)).all()
+                backup["competition_results"] = [
+                    {"id": c.id, "version_id": c.version_id, "tournament_name": c.tournament_name, "year": c.year, "placement": c.placement, "weight_category": c.weight_category}
+                    for c in competitions
+                ]
+
+                coach_requests = db.scalars(select(CoachRequest)).all()
+                backup["coach_requests"] = [
+                    {"id": r.id, "user_id": r.user_id, "club_id": r.club_id, "status": r.status, "message": r.message, "admin_comment": r.admin_comment, "reviewed_by_id": r.reviewed_by_id, "reviewed_at": str(r.reviewed_at) if r.reviewed_at else None, "created_at": str(r.created_at)}
+                    for r in coach_requests
+                ]
+
+                belts = db.scalars(select(BeltGrade)).all()
+                backup["belt_grades"] = [{"id": b.id, "name": b.name, "color": b.color, "sort_order": b.sort_order} for b in belts]
+
+                ranks = db.scalars(select(SportRank)).all()
+                backup["sport_ranks"] = [{"id": r.id, "name": r.name, "sort_order": r.sort_order} for r in ranks]
+
+                accreditations = db.scalars(select(AccreditationHistory)).all()
+                backup["accreditation_history"] = [
+                    {"id": a.id, "athlete_id": a.athlete_id, "status": a.status, "valid_from": str(a.valid_from), "valid_until": str(a.valid_until) if a.valid_until else None, "document_number": a.document_number, "comment": a.comment, "issued_by_id": a.issued_by_id, "issued_at": str(a.issued_at)}
+                    for a in accreditations
+                ]
+
+                transfers = db.scalars(select(AthleteCoachHistory)).all()
+                backup["athlete_coach_history"] = [
+                    {"id": t.id, "athlete_id": t.athlete_id, "old_coach_id": t.old_coach_id, "new_coach_id": t.new_coach_id, "reason": t.reason, "initiated_by_id": t.initiated_by_id, "transferred_at": str(t.transferred_at)}
+                    for t in transfers
+                ]
+
+                accreditation_events = db.scalars(select(AccreditationEvent)).all()
+                backup["accreditation_events"] = [
+                    {"id": e.id, "accreditation_id": e.accreditation_id, "action_type": e.action_type, "action_date": str(e.action_date), "valid_from": str(e.valid_from) if e.valid_from else None, "valid_until": str(e.valid_until) if e.valid_until else None, "document_number": e.document_number, "comment": e.comment, "created_at": str(e.created_at)}
+                    for e in accreditation_events
+                ]
+
+                backup["created_at"] = str(datetime.utcnow())
+                backup["version"] = "1.0"
+
+            # Сохраняем на диск с правильными permissions (только для владельца)
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            backup_file = backups_dir / f"backup_{timestamp}.json"
+            fd = os.open(str(backup_file), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(backup, f, ensure_ascii=False, indent=2)
+
+            # Удаляем старые бэкапы (старше 30 дней)
+            cutoff_date = datetime.now() - timedelta(days=30)
+            for old_backup in backups_dir.glob("backup_*.json"):
+                if datetime.fromtimestamp(old_backup.stat().st_mtime) < cutoff_date:
+                    old_backup.unlink()
+
+        except Exception as e:
+            print(f"Auto-backup error: {e}")
+            time.sleep(300)  # Если ошибка, пытаемся через 5 минут
+
+
 # Вызов при старте приложения
 @app.on_event("startup")
 async def startup_event():
     seed_references()
+    # Запускаем фоновый процесс автоматического бэкапа
+    backup_thread = threading.Thread(target=auto_backup_worker, daemon=True)
+    backup_thread.start()

@@ -1,10 +1,6 @@
 const { app, BrowserWindow, Menu } = require("electron");
 const path = require("path");
 
-// Разрешаем загрузку http-ресурсов (API) из file:// контекста
-app.commandLine.appendSwitch("disable-web-security");
-app.commandLine.appendSwitch("allow-running-insecure-content");
-
 let mainWindow;
 
 function createWindow() {
@@ -16,7 +12,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      webSecurity: false,
+      webSecurity: true,
     },
     icon: path.join(__dirname, "public", "favicon.ico"),
   });

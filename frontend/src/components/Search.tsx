@@ -2,8 +2,10 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useNotifications } from "../contexts/NotificationContext";
-import { getBaseUrl, authHeaders, fileUrl as photoUrl } from "../api";
+import { useTheme } from "../contexts/ThemeContext";
+import { getBaseUrl, authHeaders, fileUrl as photoUrl, filterOldRecords } from "../api";
 import TopBar from "./TopBar";
+import ConfirmDialog from "./ConfirmDialog";
 
 type SearchResult = {
   id: number;
@@ -19,16 +21,24 @@ type SearchResult = {
   username?: string;
 };
 
+type HistoryItem = SearchResult & {
+  timestamp: string;
+};
+
 export default function Search() {
   const { user, logout } = useAuth();
   const { unreadNotifications } = useNotifications();
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<SearchResult[]>([]);
-  const [history, setHistory] = React.useState<SearchResult[]>([]);
+  const [history, setHistory] = React.useState<HistoryItem[]>([]);
   const [showAllHistory, setShowAllHistory] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
+  const [currentPage, setCurrentPage] = React.useState(1);
+  const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false);
+  const pageSize = 10;
 
   // Загружаем историю из localStorage при монтировании
   React.useEffect(() => {
@@ -37,7 +47,14 @@ export default function Search() {
     const stored = localStorage.getItem(storageKey);
     if (stored) {
       try {
-        setHistory(JSON.parse(stored));
+        const parsed = JSON.parse(stored);
+        // Автоматически удаляем записи старше 1 месяца (для теста 1 минута)
+        const filtered = filterOldRecords(parsed, "timestamp");
+        setHistory(filtered);
+        // Сохраняем очищенную историю
+        if (filtered.length !== parsed.length) {
+          localStorage.setItem(storageKey, JSON.stringify(filtered));
+        }
       } catch {}
     }
   }, [user?.id]);
@@ -46,6 +63,7 @@ export default function Search() {
   React.useEffect(() => {
     if (!query.trim()) {
       setResults([]);
+      setCurrentPage(1);
       return;
     }
 
@@ -104,8 +122,12 @@ export default function Search() {
 
     // Сохраняем в историю (максимум 10 последних), привязанную к userId
     const storageKey = `searchHistory_${user.id}`;
+    const newItem: HistoryItem = {
+      ...result,
+      timestamp: new Date().toISOString(),
+    };
     const newHistory = [
-      result,
+      newItem,
       ...history.filter((h) => !(h.type === result.type && h.id === result.id)),
     ].slice(0, 10);
     setHistory(newHistory);
@@ -118,20 +140,56 @@ export default function Search() {
     }
   }
 
+  function renderResultCard(result: SearchResult) {
+    const isAthlete = result.type === "athlete";
+    return (
+      <div
+        key={`${result.type}-${result.id}`}
+        onClick={() => openProfile(result)}
+        className={`search-result-card ${isAthlete ? "search-result-card-athlete" : "search-result-card-coach"}`}
+      >
+        {result.photo_path ? (
+          <img
+            src={photoUrl(result.photo_path)}
+            alt="Фото"
+            className="search-result-photo"
+          />
+        ) : (
+          <div className={`search-result-avatar ${isAthlete ? "search-result-avatar-athlete" : "search-result-avatar-coach"}`}>
+            {result.first_name.charAt(0)}
+          </div>
+        )}
+
+        <div className="search-result-info">
+          <strong className="search-result-name">
+            {result.last_name} {result.first_name} {result.middle_name || ""}
+          </strong>
+          <span className={`search-result-badge ${isAthlete ? "search-result-badge-athlete" : "search-result-badge-coach"}`}>
+            {isAthlete ? "Спортсмен" : "Тренер"}
+          </span>
+          {result.belt && (
+            <p className="search-result-meta">
+              {result.belt}
+              {result.sport_rank && ` · ${result.sport_rank}`}
+            </p>
+          )}
+        </div>
+
+        <span className={`search-result-arrow ${isAthlete ? "search-result-arrow-athlete" : "search-result-arrow-coach"}`}>→</span>
+      </div>
+    );
+  }
+
   return (
     <main className="shell">
       <TopBar
-        title="Поиск"
-        subtitle="Taekwondo · World Taekwondo"
         showBackButton={true}
         unreadNotifications={unreadNotifications}
       />
 
-      <section className="welcome">
-        <p className="eyebrow">ПОИСК</p>
-        <h1>Найти спортсмена или тренера</h1>
-        <p>Начните вводить имя или фамилию — результаты появятся автоматически.</p>
-      </section>
+      <div className="welcome">
+        <h1>Поиск</h1>
+      </div>
 
       <section className="athletes-section">
         <div style={{ marginBottom: "2rem" }}>
@@ -141,164 +199,30 @@ export default function Search() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Начните вводить имя или фамилию..."
             autoFocus
-            style={{
-              width: "100%",
-              padding: "0.75rem",
-              borderRadius: "4px",
-              border: "1px solid #334155",
-              background: "#0F172A",
-              color: "#F8FAFC",
-              fontSize: "1rem",
-            }}
+            className="search-page-input"
           />
-          {loading && <p style={{ marginTop: "0.5rem", color: "#94A3B8", fontSize: "0.875rem" }}>Ищем...</p>}
+          {loading && <p className="search-loading">Ищем...</p>}
         </div>
 
         {error && <div className="global-error">{error}</div>}
 
         {/* История поиска — показываем только если нет активного запроса */}
         {!query.trim() && history.length > 0 && (
-          <div style={{ display: "grid", gap: "1rem", marginBottom: "2rem" }}>
-            {(showAllHistory ? history : history.slice(0, 3)).map((result) => (
-              <div
-                key={`${result.type}-${result.id}`}
-                onClick={() => openProfile(result)}
-                style={{
-                  background: "#1E293B",
-                  border: result.type === "athlete"
-                    ? "2px solid #059669"
-                    : "2px solid #DC2626",
-                  borderRadius: "8px",
-                  padding: "1rem",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "1rem",
-                  transition: "transform 0.2s, box-shadow 0.2s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "scale(1.02)";
-                  e.currentTarget.style.boxShadow = result.type === "athlete"
-                    ? "0 0 20px 2px rgba(5, 150, 105, 0.3)"
-                    : "0 0 20px 2px rgba(220, 38, 38, 0.3)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "scale(1)";
-                  e.currentTarget.style.boxShadow = "0 0 0 0 rgba(0, 0, 0, 0)";
-                }}
-              >
-                {result.photo_path ? (
-                  <img
-                    src={photoUrl(result.photo_path)}
-                    alt="Фото"
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "50%",
-                      objectFit: "cover",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "50%",
-                      background: result.type === "athlete" ? "#059669" : "#DC2626",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "1.5rem",
-                      fontWeight: 700,
-                      color: "#F8FAFC",
-                    }}
-                  >
-                    {result.first_name.charAt(0)}
-                  </div>
-                )}
-
-                <div style={{ flex: 1 }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", fontSize: "1.1rem", marginBottom: "0.25rem" }}>
-                    {result.last_name} {result.first_name} {result.middle_name || ""}
-                  </strong>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      padding: "0.25rem 0.6rem",
-                      background: result.type === "athlete" ? "#059669" : "#DC2626",
-                      color: "#F8FAFC",
-                      borderRadius: "6px",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      marginBottom: "0.5rem",
-                    }}
-                  >
-                    {result.type === "athlete" ? "Спортсмен" : "Тренер"}
-                  </span>
-                  {result.belt && (
-                    <p style={{ color: "#CBD5E1", fontSize: "0.875rem", margin: 0 }}>
-                      {result.belt}
-                      {result.sport_rank && ` · ${result.sport_rank}`}
-                    </p>
-                  )}
-                </div>
-
-                <span style={{ fontSize: "1.5rem", color: result.type === "athlete" ? "#059669" : "#DC2626" }}>→</span>
-              </div>
-            ))}
+          <div className="search-history-actions">
+            {(showAllHistory ? history : history.slice(0, 3)).map(renderResultCard)}
 
             {history.length > 3 && (
               <button
                 onClick={() => setShowAllHistory(!showAllHistory)}
-                style={{
-                  padding: "0.75rem",
-                  background: "#1E293B",
-                  border: "1px solid #334155",
-                  borderRadius: "8px",
-                  color: "#38BDF8",
-                  cursor: "pointer",
-                  fontSize: "0.875rem",
-                  fontWeight: 600,
-                  transition: "all 0.2s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "#334155";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "#1E293B";
-                }}
+                className="search-toggle-btn"
               >
                 {showAllHistory ? "Скрыть" : "Показать все"}
               </button>
             )}
 
             <button
-              onClick={() => {
-                if (!user?.id) return;
-                const storageKey = `searchHistory_${user.id}`;
-                localStorage.removeItem(storageKey);
-                setHistory([]);
-                setShowAllHistory(false);
-              }}
-              style={{
-                padding: "0.75rem",
-                background: "#1E293B",
-                border: "1px solid #DC2626",
-                borderRadius: "8px",
-                color: "#DC2626",
-                cursor: "pointer",
-                fontSize: "0.875rem",
-                fontWeight: 600,
-                transition: "all 0.2s",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = "#DC2626";
-                e.currentTarget.style.color = "#F8FAFC";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = "#1E293B";
-                e.currentTarget.style.color = "#DC2626";
-              }}
+              onClick={() => setShowDeleteConfirm(true)}
+              className="search-clear-btn-danger"
             >
               Очистить историю
             </button>
@@ -306,95 +230,23 @@ export default function Search() {
         )}
 
         {results.length > 0 && (
-          <div style={{ display: "grid", gap: "1rem" }}>
-
-            {results.map((result) => (
-              <div
-                key={`${result.type}-${result.id}`}
-                onClick={() => openProfile(result)}
-                style={{
-                  background: "#1E293B",
-                  border: result.type === "athlete"
-                    ? "2px solid #059669"
-                    : "2px solid #DC2626",
-                  borderRadius: "8px",
-                  padding: "1rem",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "1rem",
-                  transition: "transform 0.2s, box-shadow 0.2s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = "scale(1.02)";
-                  e.currentTarget.style.boxShadow = result.type === "athlete"
-                    ? "0 0 20px 2px rgba(5, 150, 105, 0.3)"
-                    : "0 0 20px 2px rgba(220, 38, 38, 0.3)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = "scale(1)";
-                  e.currentTarget.style.boxShadow = "0 0 0 0 rgba(0, 0, 0, 0)";
-                }}
-              >
-                {result.photo_path ? (
-                  <img
-                    src={photoUrl(result.photo_path)}
-                    alt="Фото"
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "50%",
-                      objectFit: "cover",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "60px",
-                      height: "60px",
-                      borderRadius: "50%",
-                      background: result.type === "athlete" ? "#059669" : "#DC2626",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "1.5rem",
-                      fontWeight: 700,
-                      color: "#F8FAFC",
-                    }}
+          <div>
+            <div className="search-results-grid">
+              {results.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(renderResultCard)}
+            </div>
+            {Math.ceil(results.length / pageSize) > 1 && (
+              <div className="pagination" style={{ marginTop: "2rem", display: "flex", justifyContent: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                {Array.from({ length: Math.ceil(results.length / pageSize) }, (_, i) => i + 1).map((page) => (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={page === currentPage ? "pagination-btn pagination-btn-active" : "pagination-btn"}
                   >
-                    {result.first_name.charAt(0)}
-                  </div>
-                )}
-
-                <div style={{ flex: 1 }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", fontSize: "1.1rem", marginBottom: "0.25rem" }}>
-                    {result.last_name} {result.first_name} {result.middle_name || ""}
-                  </strong>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      padding: "0.25rem 0.6rem",
-                      background: result.type === "athlete" ? "#059669" : "#DC2626",
-                      color: "#F8FAFC",
-                      borderRadius: "6px",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      marginBottom: "0.5rem",
-                    }}
-                  >
-                    {result.type === "athlete" ? "Спортсмен" : "Тренер"}
-                  </span>
-                  {result.belt && (
-                    <p style={{ color: "#CBD5E1", fontSize: "0.875rem", margin: 0 }}>
-                      {result.belt}
-                      {result.sport_rank && ` · ${result.sport_rank}`}
-                    </p>
-                  )}
-                </div>
-
-                <span style={{ fontSize: "1.5rem", color: result.type === "athlete" ? "#059669" : "#DC2626" }}>→</span>
+                    {page}
+                  </button>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
 
@@ -405,6 +257,23 @@ export default function Search() {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        title="Удалить историю поиска?"
+        message={`Вы уверены? Это удалит ${history.length} записей из истории.`}
+        onConfirm={() => {
+          if (!user?.id) return;
+          const storageKey = `searchHistory_${user.id}`;
+          localStorage.removeItem(storageKey);
+          setHistory([]);
+          setShowAllHistory(false);
+          setShowDeleteConfirm(false);
+        }}
+        onCancel={() => setShowDeleteConfirm(false)}
+        confirmText="Удалить"
+        cancelText="Отменить"
+      />
     </main>
   );
 }

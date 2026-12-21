@@ -2,6 +2,7 @@ import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { NotificationProvider } from "./contexts/NotificationContext";
 import { ToastProvider } from "./contexts/ToastContext";
+import { ThemeProvider } from "./contexts/ThemeContext";
 import Login from "./components/Login";
 import Landing from "./components/Landing";
 import Dashboard from "./Dashboard";
@@ -299,11 +300,13 @@ function App() {
   return (
     <HashRouter>
       <AuthProvider>
-        <NotificationProvider>
-          <ToastProvider>
-            <AppRoutes />
-          </ToastProvider>
-        </NotificationProvider>
+        <ThemeProvider>
+          <NotificationProvider>
+            <ToastProvider>
+              <AppRoutes />
+            </ToastProvider>
+          </NotificationProvider>
+        </ThemeProvider>
       </AuthProvider>
     </HashRouter>
   );
