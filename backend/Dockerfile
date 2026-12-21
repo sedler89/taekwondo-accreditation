@@ -2,20 +2,24 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Копируем зависимости
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Копируем код
-COPY app ./app
-COPY alembic ./alembic
-COPY alembic.ini .
+# Copy application
+COPY . .
 
-# Создаём директорию для загрузок
+# Create uploads directory
 RUN mkdir -p /app/uploads
 
-# Порт приложения
+# Expose port
 EXPOSE 8000
 
-# Запуск через uvicorn
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Run migrations and start server
+CMD alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000
