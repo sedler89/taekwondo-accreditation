@@ -11,6 +11,6 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: "https://taekwondo-app.onrender.com,capacitor://localhost"
+        value: "https://taekwondo-app.onrender.com"
       - key: ENVIRONMENT
         value: production
