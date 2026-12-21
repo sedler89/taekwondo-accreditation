@@ -20,9 +20,5 @@ services:
 
   - type: pserv
     name: taekwondo-db
-    runtime: python
     plan: starter
-    env: postgresql
-    version: 15
-    database: taekwondo_db
-    user: tkd_user
+    ipWhitelist: []
