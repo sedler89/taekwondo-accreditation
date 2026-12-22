@@ -12,6 +12,7 @@
 
 const DEFAULT_BASE = ""; // Use relative URL (proxied through nginx)
 const STORAGE_KEY = "apiBaseUrl";
+const IS_PRODUCTION = import.meta.env.PROD;
 
 class ApiError extends Error {
   constructor(
@@ -24,6 +25,11 @@ class ApiError extends Error {
 }
 
 export function getBaseUrl(): string {
+  // In production, always use relative URL (nginx proxies /api/ to backend)
+  if (IS_PRODUCTION) {
+    return "";
+  }
+
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored && stored.trim()) {
     return stored.trim().replace(/\/+$/, "");
