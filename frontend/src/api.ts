@@ -10,7 +10,7 @@
  *  - в APK (Capacitor) — указывается при первом запуске
  */
 
-const DEFAULT_BASE = "http://127.0.0.1:8000";
+const DEFAULT_BASE = ""; // Use relative URL (proxied through nginx)
 const STORAGE_KEY = "apiBaseUrl";
 
 class ApiError extends Error {

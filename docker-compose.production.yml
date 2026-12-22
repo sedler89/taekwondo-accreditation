@@ -11,8 +11,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    # Убрали ports - БД только для backend
     networks:
       - taekwondo_net
 
@@ -29,12 +28,27 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       CORS_ORIGINS: ${CORS_ORIGINS}
       ENVIRONMENT: production
-    ports:
-      - "8000:8000"
+    # Убрали ports - доступ только через nginx
+    expose:
+      - "8000"
     networks:
       - taekwondo_net
     volumes:
       - ./backend/uploads:/app/uploads
+
+  nginx:
+    image: nginx:alpine
+    container_name: taekwondo_nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+    networks:
+      - taekwondo_net
 
 volumes:
   postgres_data:
